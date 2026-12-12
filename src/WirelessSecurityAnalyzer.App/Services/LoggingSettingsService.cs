@@ -1,9 +1,10 @@
+using WirelessSecurityAnalyzer.Infrastructure.Windows.Acquisition;
 using System.Text.Json;
 using Serilog;
 
 namespace WirelessSecurityAnalyzer.App.Services;
 
-/// <summary>User preferences are independent of the read-only application directory.</summary>
+/// <summary>Portable settings and diagnostics share Data beside the application launcher.</summary>
 public sealed class LoggingSettingsService
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
@@ -12,8 +13,7 @@ public sealed class LoggingSettingsService
     private bool _preferenceSaved;
     public LoggingSettingsService(string? applicationDataDirectory = null)
     {
-        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.DoNotVerify);
-        var data = applicationDataDirectory ?? Path.Combine(string.IsNullOrEmpty(local) ? Path.GetTempPath() : local, "WirelessSecurityAnalyzer");
+        var data = applicationDataDirectory ?? PortableData.DirectoryPath;
         DefaultDirectory = Path.GetFullPath(Path.Combine(data, "Logs"));
         _preferencesPath = Path.GetFullPath(Path.Combine(data, "settings.json"));
         ActiveDirectory = DefaultDirectory;
@@ -46,8 +46,7 @@ public sealed class LoggingSettingsService
         catch (Exception ex) when (IsFileError(ex) || ex is JsonException)
         { WarningMessage = "Не удалось прочитать настройки. Используются значения по умолчанию."; }
 
-        var fallback = Path.Combine(Path.GetTempPath(), "WirelessSecurityAnalyzer-" + Environment.UserName, "Logs");
-        foreach (var directory in new[] { RequestedDirectory, DefaultDirectory, fallback }.Distinct())
+        foreach (var directory in new[] { RequestedDirectory, DefaultDirectory }.Distinct())
         {
             try
             {
@@ -65,7 +64,7 @@ public sealed class LoggingSettingsService
             { WarningMessage = "Не удалось открыть папку журналов. Выберите доступный каталог в настройках."; }
         }
         ActiveDirectory = "";
-        WarningMessage = "Журнал недоступен даже во временной папке. Выберите доступный каталог в настройках; диагностика файлов сейчас не записывается.";
+        WarningMessage = "Папка журналов недоступна. Запись отключена. Выберите доступную папку в настройках.";
         System.Diagnostics.Trace.WriteLine(WarningMessage);
         return new LoggerConfiguration().CreateLogger();
     }

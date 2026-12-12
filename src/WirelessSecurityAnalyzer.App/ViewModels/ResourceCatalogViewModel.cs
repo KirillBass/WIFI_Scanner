@@ -1,3 +1,4 @@
+using WirelessSecurityAnalyzer.Core.Acquisition;
 using System.Collections.ObjectModel;
 using System.Net;
 using Avalonia.Threading;
@@ -21,6 +22,20 @@ public sealed partial class ResourceCatalogViewModel(IEnumerable<IResourceCatalo
     private string _root = "";
 
     public event Action? SummaryChanged;
+    [ObservableProperty] private bool _canExport;
+
+    // Editing account fields invalidates the authorized listing until the directory is refreshed.
+    partial void OnUserNameChanged(string value) => CanExport = false;
+    partial void OnPasswordChanged(string value) => CanExport = false;
+    partial void OnAllowPlaintextChanged(bool value) => CanExport = false;
+
+    public ResourceSelection? Selection()
+    {
+        if (!CanExport || IsWorking || _network == null || _endpoint == null || !ShowsDirectory) return null;
+        return ResourceSelection.Directory(_network, _endpoint, _openedSmbShare?.UncPath ?? _root, _folders,
+            CreateCredential(), AllowPlaintext, Entries);
+    }
+
     public ObservableCollection<ResourceEntry> Entries { get; } = [];
     public bool IsSmb => _endpoint?.HasSmbService == true;
     public bool IsFtp => _endpoint?.Protocol == "FTP";
@@ -55,6 +70,7 @@ public sealed partial class ResourceCatalogViewModel(IEnumerable<IResourceCatalo
 
     partial void OnLoginModeChanged(int value)
     {
+        CanExport = false;
         UserName = Password = "";
         AllowPlaintext = false;
         if (ShowsSmbShares) RestoreSmbListing(showLogin: true);
@@ -156,6 +172,7 @@ public sealed partial class ResourceCatalogViewModel(IEnumerable<IResourceCatalo
         using var operation = new CancellationTokenSource();
         _operation = operation;
         IsWorking = true;
+        CanExport = false;
         _folders = folders;
         if (folders.Length == 0) _root = "";
         var credential = CreateCredential();
@@ -225,6 +242,8 @@ public sealed partial class ResourceCatalogViewModel(IEnumerable<IResourceCatalo
                 }
                 if (smbShare is not null && folders.Length == 0)
                     SetSmbShareAccess(endpoint, smbShare, result.Access);
+                CanExport = result is { Access: ResourceAccess.Granted, State: CatalogState.Complete } &&
+                    Entries.Any(e => e.Kind == ResourceEntryKind.File);
                 summary = result.State == CatalogState.Complete && Entries.Count > 0 ? Counts :
                     result.State == CatalogState.Partial ? "Неполный результат. " + result.Message : result.Message;
             }
@@ -267,6 +286,7 @@ public sealed partial class ResourceCatalogViewModel(IEnumerable<IResourceCatalo
 
     private void ResetDirectory()
     {
+        CanExport = false;
         HasOpenedFtpDirectory = false;
         _openedSmbShare = null;
         SelectedSmbShare = null;

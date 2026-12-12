@@ -86,7 +86,12 @@
       <Border x:Name="AuditDetailsPanel" Classes="card" IsVisible="{Binding IsDetailsExpanded}" ClipToBounds="True">
         <Grid RowDefinitions="Auto,*" RowSpacing="8">
           <StackPanel Spacing="5">
-            <TextBlock Text="{Binding SelectionHeading}" Classes="section" TextWrapping="Wrap" />
+            <DockPanel IsEnabled="{Binding !IsAuditing}">
+              <Button DockPanel.Dock="Right" Content="Выгрузить данные" IsVisible="{Binding Catalog.ShowsDirectory}"
+                      IsEnabled="{Binding Catalog.CanExport}" Command="{Binding ExportResourcesCommand}" Margin="6,0,0,0"
+                      ToolTip.Tip="Выбрать файлы открытого каталога" />
+              <TextBlock Text="{Binding SelectionHeading}" Classes="section" TextWrapping="Wrap" VerticalAlignment="Center" />
+            </DockPanel>
             <TextBlock Text="{Binding SelectionProduct}" IsVisible="{Binding ShowsSelectionProduct}" TextWrapping="Wrap" />
             <TextBlock Text="Служба подтверждена" IsVisible="{Binding HasFileService}" Foreground="{DynamicResource SignalBrush}" />
           </StackPanel>
@@ -100,7 +105,10 @@
               <Button Grid.Column="2" Content="›" Command="{Binding NextSiteCommand}" ToolTip.Tip="Следующий сайт службы" />
             </Grid>
             <SelectableTextBlock Text="{Binding SiteAddress}" IsVisible="{Binding HasSites}" TextWrapping="Wrap" />
-            <Button Content="Открыть сайт" Command="{Binding OpenSiteCommand}" IsVisible="{Binding HasSites}" HorizontalAlignment="Left" />
+            <WrapPanel ItemSpacing="6" LineSpacing="6" IsVisible="{Binding HasSites}">
+              <Button Content="Открыть сайт" Command="{Binding OpenSiteCommand}" />
+              <Button Content="Выгрузить данные" Command="{Binding ExportResourcesCommand}" IsVisible="{Binding SelectedSite.IsFound}" IsEnabled="{Binding !IsAuditing}" />
+            </WrapPanel>
             <StackPanel Spacing="6" IsVisible="{Binding HasHttpExchange}">
               <TextBlock Text="HTTP-запрос" Classes="section" />
               <TextBox x:Name="HttpRequestTextBox" Text="{Binding HttpRequestText}" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas, monospace" TextWrapping="Wrap" Height="110" ScrollViewer.VerticalScrollBarVisibility="Auto" />

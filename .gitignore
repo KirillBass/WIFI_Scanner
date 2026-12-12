@@ -6,6 +6,7 @@
 *.suo
 TestResults/
 publish/
+Investigation_*/
 Logs/
 artifacts/
 .DS_Store

@@ -4,7 +4,13 @@ using WirelessSecurityAnalyzer.Core.Models;
 namespace WirelessSecurityAnalyzer.Core.NetworkAudit;
 
 public enum HttpSiteState { NotChecked, Checking, HttpConfirmed, SiteFound, AccessRestricted, StartPageNotFound, ConnectionError }
-public sealed record HttpPage(Uri Url, int StatusCode, string Title, string Source);
+public sealed record HttpMaterial(Uri Url, string Kind, long? SizeBytes = null);
+public sealed record HttpPage(Uri Url, int StatusCode, string Title, string Source)
+{
+    public IReadOnlyList<HttpMaterial> Materials { get; init; } = [];
+    public long? SizeBytes { get; init; }
+    public string DisplayUrl => HttpSiteResult.RedactAddress(Url);
+}
 /// <summary>Redacted diagnostics captured from an actual HTTP request and its response.</summary>
 public sealed record HttpExchange(string Request, string Response);
 public sealed record HttpSiteResult(Guid SessionId, Guid AuditId, IPAddress Address, int Port, Uri Origin,

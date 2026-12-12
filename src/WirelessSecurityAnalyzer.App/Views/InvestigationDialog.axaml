@@ -1,0 +1,109 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:WirelessSecurityAnalyzer.App.ViewModels" xmlns:audit="using:WirelessSecurityAnalyzer.Core.NetworkAudit"
+        x:Class="WirelessSecurityAnalyzer.App.Views.InvestigationDialog" x:DataType="vm:InvestigationViewModel"
+        Title="Материалы исследования" Width="940" Height="680" MinWidth="780" MinHeight="540" WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="*,Auto,Auto" Margin="16" RowSpacing="10">
+    <Grid IsVisible="{Binding Selecting}" IsEnabled="{Binding !Busy}" RowDefinitions="Auto,Auto,*,Auto,Auto,Auto" RowSpacing="8">
+      <StackPanel Spacing="4">
+        <TextBlock Classes="title" Text="Выгрузить данные" />
+        <TextBlock Text="{Binding SourceName}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding SourceName}" />
+      </StackPanel>
+      <Grid Grid.Row="1" IsVisible="{Binding HasPages}" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+        <TextBlock Text="Страница" VerticalAlignment="Center" />
+        <ComboBox Grid.Column="1" ItemsSource="{Binding Pages}" SelectedItem="{Binding Page, Mode=TwoWay}" HorizontalAlignment="Stretch">
+          <ComboBox.ItemTemplate>
+            <DataTemplate x:DataType="audit:HttpPage">
+              <TextBlock Text="{Binding DisplayUrl}" TextTrimming="CharacterEllipsis" />
+            </DataTemplate>
+          </ComboBox.ItemTemplate>
+        </ComboBox>
+      </Grid>
+      <Border Classes="card" Padding="0" Grid.Row="2">
+        <Grid RowDefinitions="Auto,*">
+          <Grid ColumnDefinitions="*,130,120" ColumnSpacing="8" Margin="38,8,16,8">
+            <TextBlock Text="Выберите материалы" Classes="section" />
+            <TextBlock Grid.Column="1" Text="Тип" Classes="section" />
+            <TextBlock Grid.Column="2" Text="Размер" Classes="section" HorizontalAlignment="Right" />
+          </Grid>
+          <ListBox Grid.Row="1" ItemsSource="{Binding Choices}" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.Styles>
+              <Style Selector="ListBoxItem"><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style>
+            </ListBox.Styles>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:MaterialChoice">
+                <Grid ColumnDefinitions="Auto,*,130,120" ColumnSpacing="6" Margin="0,3,6,3">
+                  <CheckBox IsChecked="{Binding Chosen, Mode=TwoWay}" VerticalAlignment="Center" />
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Item.Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Item.Name}" />
+                    <TextBlock Classes="subtitle" Text="{Binding Item.RemotePath}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Item.RemotePath}" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="2" Text="{Binding Item.Kind}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="3" Text="{Binding Size}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </Border>
+      <TextBlock Grid.Row="3" Text="{Binding Volume}" Classes="section" />
+      <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+        <TextBlock Text="Папка" VerticalAlignment="Center" />
+        <TextBox Grid.Column="1" Text="{Binding Root, Mode=OneWay}" IsReadOnly="True" />
+        <Button Grid.Column="2" Content="Выбрать…" Command="{Binding ChooseRootCommand}" />
+      </Grid>
+      <StackPanel Grid.Row="5" Spacing="3">
+        <CheckBox Content="Подготовить текст и метаданные для анализа" IsChecked="{Binding Prepare}" />
+        <CheckBox Content="Подтверждаю право на получение и сохранение отмеченных материалов" IsChecked="{Binding Confirmed}" />
+      </StackPanel>
+    </Grid>
+    <Grid IsVisible="{Binding !Selecting}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
+      <TextBlock Text="{Binding Header}" Classes="section" TextWrapping="Wrap" />
+      <SelectableTextBlock Grid.Row="1" Text="{Binding DirectoryPath}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DirectoryPath}" />
+      <Grid Grid.Row="2" ColumnDefinitions="5*,4*" ColumnSpacing="10">
+        <Border Classes="card" Padding="0">
+          <TableView ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected,Mode=TwoWay}" CanUserResizeColumns="True">
+            <TableView.Columns>
+              <TableViewColumn Header="Материал" Binding="{ReflectionBinding Name}" Width="164" />
+              <TableViewColumn Header="Получение" Binding="{ReflectionBinding State}" Width="100" />
+              <TableViewColumn Header="Подготовка" Binding="{ReflectionBinding Preparation}" Width="128" />
+              <TableViewColumn Header="Источник" Binding="{ReflectionBinding Source}" Width="175" />
+            </TableView.Columns>
+          </TableView>
+        </Border>
+        <Border Grid.Column="1" Classes="card">
+          <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="6">
+            <TextBlock Text="{Binding Selected.Source}" Classes="section" />
+            <ScrollViewer Grid.Row="1" MaxHeight="160" HorizontalScrollBarVisibility="Disabled">
+              <SelectableTextBlock Text="{Binding Selected.Description}" TextWrapping="Wrap" />
+            </ScrollViewer>
+            <StackPanel Grid.Row="2" Spacing="4">
+              <ProgressBar IsIndeterminate="True" IsVisible="{Binding LoadingText}" Height="3" />
+              <TextBlock Classes="subtitle" Text="{Binding Format}" />
+            </StackPanel>
+            <TextBox Grid.Row="3" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap" Text="{Binding PreviewText,Mode=OneWay}"
+                     PlaceholderText="Нет подготовленного текста" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+            <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasMore}">
+              <Button Content="Назад" Command="{Binding PreviousTextCommand}" IsEnabled="{Binding HasPrevious}" />
+              <Button Content="Далее" Command="{Binding NextTextCommand}" IsEnabled="{Binding HasNext}" />
+            </StackPanel>
+          </Grid>
+        </Border>
+      </Grid>
+      <WrapPanel Grid.Row="3" ItemSpacing="8" IsEnabled="{Binding !Busy}">
+        <Button Content="Открыть папку исследования" Command="{Binding OpenFolderCommand}" />
+        <Button Content="Перейти к папке оригинала" Command="{Binding LocateCommand}" IsEnabled="{Binding HasSelection}" />
+        <Button Content="Обновить список" Command="{Binding ReloadCommand}" />
+      </WrapPanel>
+    </Grid>
+    <StackPanel Grid.Row="1" Spacing="4">
+      <TextBlock Text="{Binding Message}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Message}" />
+      <TextBlock Text="{Binding Summary}" Classes="subtitle" />
+      <ProgressBar IsVisible="{Binding Busy}" IsIndeterminate="{Binding Checking}" Value="{Binding Percent}" Height="4" Maximum="100" />
+    </StackPanel>
+    <StackPanel Grid.Row="2" Spacing="8" Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button Content="Закрыть" Click="CloseDialog" IsEnabled="{Binding !Busy}" />
+      <Button Content="Остановить" Command="{Binding StopCommand}" IsVisible="{Binding Busy}" />
+      <Button Classes="primary" Content="Начать выгрузку" IsVisible="{Binding Selecting}" IsEnabled="{Binding CanStart}" Command="{Binding StartCommand}" />
+    </StackPanel>
+  </Grid>
+</Window>

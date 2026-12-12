@@ -91,12 +91,13 @@ internal sealed class HttpSiteScope(LocalNetworkInfo network, IPAddress address,
     { "", ".html", ".htm", ".shtml", ".php", ".asp", ".aspx", ".jsp", ".jspx", ".cgi", ".cfm" };
     public static bool IsPageLink(Uri uri)
         => IsReadOnly(uri) && PageExtensions.Contains(Path.GetExtension(uri.AbsolutePath.TrimEnd('/')));
-    public static bool IsReadOnly(Uri uri)
+    public static bool IsReadOnly(Uri uri, bool allowDownload = false)
     {
         var path = uri.PathAndQuery;
         for (var i = 0; i < 2; i++) path = Uri.UnescapeDataString(path);
         var words = path.Split(['/','\\','?','&','=','-','_','.','+',';',':'], StringSplitOptions.RemoveEmptyEntries);
-        return !words.Any(Actions.Contains);
+        return !words.Any(word => Actions.Contains(word) &&
+            !(allowDownload && word.Equals("download", StringComparison.OrdinalIgnoreCase)));
     }
     public static IReadOnlySet<IPAddress> LocalAddresses()
     {

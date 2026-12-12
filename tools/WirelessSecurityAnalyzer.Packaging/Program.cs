@@ -52,7 +52,11 @@ static class Package
             Directory.EnumerateFiles(source, "*.csproj").Any())
             throw new InvalidOperationException("Publish output must be a dedicated directory, not a repository or project.");
         EnsureNoLinks(source);
-        var existingFiles = Files(source); // Refuse links even among stale files.
+        // Data is mutable and private. Never inventory, archive or delete it on republish.
+        var existingFiles = Files(source);
+        var data = Path.Combine(source, "Data");
+        EnsureNoLinks(data);
+        var preserveData = Directory.Exists(data);
         if (app != Path.GetFileName(app) || app.Contains('.') || string.IsNullOrWhiteSpace(app))
             throw new InvalidOperationException("Invalid application assembly name.");
         if (rid is not ("win-x64" or "linux-x64"))
@@ -72,6 +76,9 @@ static class Package
             if (previous?.Schema != 1 || previous.Application != app || previous.ManagedEntryPoint != "runtime/" + app + ".dll")
                 throw new InvalidOperationException("Refusing to replace an unrecognized output directory.");
             _ = RequireFile(source, previous.ManagedEntryPoint);
+            var owned = previous.Files.Select(f => f.Path).Append(ManifestPath).Concat(sdkFiles).ToHashSet(Paths);
+            if (existingFiles.Any(p => !owned.Contains(p)))
+                throw new InvalidOperationException("Unrecognized files in publish folder. Move personal files outside the distribution or into Data.");
         }
         foreach (var required in new[] { executable, app + ".dll", app + ".deps.json", app + ".runtimeconfig.json" })
             if (!sdkFiles.Contains(required, Paths)) throw new InvalidOperationException($"SDK inventory is missing {required}.");
@@ -93,11 +100,13 @@ static class Package
                 assemblyToCopyResourcesFrom: Path.Combine(stage, "runtime", app + ".dll"),
                 dotNetSearchOptions: new() { Location = HostWriter.DotNetSearchOptions.SearchLocation.AppLocal });
             Copy(Path.GetFullPath(readme), Path.Combine(stage, "docs", "README.md"));
+            Copy(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(readme))!, "THIRD-PARTY.txt"),
+                Path.Combine(stage, "docs", "THIRD-PARTY.txt"));
             var entries = Files(stage).Select(path =>
             {
                 var relative = path.StartsWith("runtime/", StringComparison.Ordinal) ? path[8..] : null;
                 var origins = relative is not null && graph.TryGetValue(relative, out var origin) ? origin : [];
-                var category = path == executable ? "launcher" : path == "docs/README.md" ? "documentation" :
+                var category = path == executable ? "launcher" : path.StartsWith("docs/", StringComparison.Ordinal) ? "documentation" :
                     path.EndsWith(".deps.json", StringComparison.Ordinal) || path.EndsWith(".runtimeconfig.json", StringComparison.Ordinal)
                         ? "runtime-metadata" : origins.Select(o => o.Category).Distinct().SingleOrDefault() ?? "content";
                 var file = Path.Combine(stage, path);
@@ -113,8 +122,18 @@ static class Package
             File.WriteAllText(Path.Combine(stage, ManifestPath), JsonSerializer.Serialize(manifest, Json) + "\n", new UTF8Encoding(false));
             Verify(stage);
             Directory.Move(source, backup);
-            try { Directory.Move(stage, source); }
-            catch { Directory.Move(backup, source); throw; }
+            try
+            {
+                Directory.Move(stage, source);
+                var oldData = Path.Combine(backup, "Data");
+                if (preserveData || Directory.Exists(oldData)) Directory.Move(oldData, data);
+            }
+            catch
+            {
+                if (Directory.Exists(source)) Directory.Move(source, stage);
+                Directory.Move(backup, source);
+                throw;
+            }
             Directory.Delete(backup, recursive: true);
             Console.WriteLine($"Organized publish: {source}; root DLLs: 0; symbols excluded: {symbols.Length}.");
         }
@@ -145,7 +164,7 @@ static class Package
             if (new FileInfo(path).Length != entry.Bytes || Hash(path) != entry.Sha256 || Kind(path) != entry.Kind ||
                 string.IsNullOrWhiteSpace(entry.Category))
                 throw new InvalidOperationException($"Content/metadata mismatch: {entry.Path}");
-            if (!entry.Path.StartsWith("runtime/", StringComparison.Ordinal) && entry.Path != manifest.EntryPoint && entry.Path != "docs/README.md")
+            if (!entry.Path.StartsWith("runtime/", StringComparison.Ordinal) && entry.Path != manifest.EntryPoint && entry.Path is not ("docs/README.md" or "docs/THIRD-PARTY.txt"))
                 throw new InvalidOperationException($"Unexpected root content: {entry.Path}");
         }
         var payload = manifest.Files.Where(e => e.Path.StartsWith("runtime/", StringComparison.Ordinal)).Select(e => e.Path[8..]).ToArray();
@@ -167,6 +186,11 @@ static class Package
             throw new InvalidOperationException("Apphost does not point to the packaged managed entry point.");
         if (manifest.RuntimeIdentifier == "win-x64")
         {
+            foreach (var library in new[] { "Microsoft.Data.Sqlite.dll", "e_sqlite3.dll", "SQLitePCLRaw.provider.e_sqlite3.dll", "UglyToad.PdfPig.dll" })
+                _ = RequireFile(runtime, library);
+            using (var sqlite = new PEReader(File.OpenRead(RequireFile(runtime, "e_sqlite3.dll"))))
+                if (sqlite.PEHeaders.CoffHeader.Machine != Machine.Amd64 || sqlite.HasMetadata)
+                    throw new InvalidOperationException("Expected a native Windows x64 SQLite library.");
             using var pe = new PEReader(new MemoryStream(hostBytes));
             if (pe.PEHeaders.CoffHeader.Machine != Machine.Amd64 || pe.PEHeaders.PEHeader?.Subsystem != Subsystem.WindowsGui)
                 throw new InvalidOperationException("Expected the Windows x64 GUI apphost.");
@@ -217,7 +241,10 @@ static class Package
             package is "SkiaSharp" or "SkiaSharp.NativeAssets.Win32" or "SkiaSharp.NativeAssets.Linux" or "HarfBuzzSharp" or
                 "HarfBuzzSharp.NativeAssets.Win32" or "HarfBuzzSharp.NativeAssets.Linux" or "MicroCom.Runtime" or
                 "CommunityToolkit.Mvvm" or "Tmds.DBus.Protocol" => "ui",
-        _ when package is "AngleSharp" => "networking",
+        _ when package is "AngleSharp" or "FluentFTP" => "networking",
+        _ when package is "PdfPig" => "extraction",
+        _ when package.StartsWith("SQLitePCLRaw.", StringComparison.Ordinal) ||
+            package.StartsWith("Microsoft.Data.Sqlite", StringComparison.Ordinal) => "storage",
         _ when package is "Serilog" or "Serilog.Sinks.File" or "Microsoft.Extensions.DependencyInjection" or
             "Microsoft.Extensions.DependencyInjection.Abstractions" => "diagnostics-and-di",
         _ => "third-party"
@@ -300,6 +327,7 @@ static class Package
         {
             foreach (var path in Directory.EnumerateFileSystemEntries(directory))
             {
+                if (directory == root && Path.GetFileName(path) == "Data" && Directory.Exists(path)) continue;
                 if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidOperationException($"Symbolic links/reparse points are forbidden: {path}");
                 if (Directory.Exists(path)) Visit(path);

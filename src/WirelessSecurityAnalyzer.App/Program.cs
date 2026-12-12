@@ -1,3 +1,4 @@
+using WirelessSecurityAnalyzer.Infrastructure.Windows.Acquisition;
 using Avalonia;
 using Serilog;
 using WirelessSecurityAnalyzer.App.Services;
@@ -10,6 +11,7 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args is [LocalDocumentWorker.Switch]) return LocalDocumentWorker.Run();
         Log.Logger = LoggingSettings.InitializeLogger();
         try
         {

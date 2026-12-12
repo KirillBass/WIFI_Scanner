@@ -1,3 +1,4 @@
+using WirelessSecurityAnalyzer.Core.Acquisition;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
@@ -15,6 +16,7 @@ public sealed partial class NetworkAuditViewModel : ViewModelBase, IDisposable
 {
     private readonly IWifiConnectionService _connections;
     private readonly INetworkAuditService? _audit;
+    private readonly InvestigationDialogs? _investigations;
     private IReadOnlyList<AuditRow> _allRows = [];
     private AuditSnapshot _snapshot = AuditSnapshot.Empty;
     private long _version = -1;
@@ -26,8 +28,9 @@ public sealed partial class NetworkAuditViewModel : ViewModelBase, IDisposable
     public NetworkAuditViewModel(NetworkSessionViewModel session, DevicesViewModel devices, IWifiConnectionService connections,
         INetworkAuditService? audit = null, LoggingSettingsService? preferences = null,
         IEnumerable<IResourceCatalogReader>? catalogReaders = null, ILocalNetworkService? networks = null,
-        ISmbShareEnumerator? smbShares = null)
+        ISmbShareEnumerator? smbShares = null, InvestigationDialogs? investigations = null)
     {
+        _investigations = investigations;
         Session = session; Devices = devices; _connections = connections; _audit = audit;
         Catalog = new(catalogReaders ?? [], networks, smbShares);
         Catalog.SummaryChanged += FilterRows;
@@ -36,6 +39,29 @@ public sealed partial class NetworkAuditViewModel : ViewModelBase, IDisposable
         Session.PropertyChanged += OnStateChanged; Devices.PropertyChanged += OnStateChanged;
         if (_audit is not null) { _audit.Updated += OnAuditUpdated; Apply(_audit.Current); }
     }
+    [RelayCommand]
+    private async Task OpenInvestigationAsync()
+    {
+        if (_investigations == null) return;
+        try { await _investigations.ShowAsync(); }
+        catch (Exception) { ErrorMessage = "Не удалось открыть окно исследования."; }
+    }
+
+    [RelayCommand]
+    private async Task ExportResourcesAsync()
+    {
+        if (_investigations == null || IsAuditing || SelectedRow is not { } row ||
+            Session.Current.Network is not { } network || !TargetServiceMatcher.Matches(row, Session.Current.SessionId, _snapshot.AuditId)) return;
+        ErrorMessage = "";
+        try
+        {
+            if (row.HasConfirmedHttp && SelectedSite is { IsFound: true } site)
+                await _investigations.ShowAsync(pages: site.Pages, selectPage: page => ResourceSelection.Page(network, row, site, page));
+            else if (Catalog.Selection() is { } source) await _investigations.ShowAsync(source);
+        }
+        catch (Exception) { ErrorMessage = "Не удалось подготовить выгрузку. Обновите сведения о ресурсе."; }
+    }
+
     public NetworkSessionViewModel Session { get; }
     public DevicesViewModel Devices { get; }
     public ResourceCatalogViewModel Catalog { get; }
@@ -385,7 +411,8 @@ public sealed partial class NetworkAuditViewModel : ViewModelBase, IDisposable
         NotifyWorkflow();
         RefreshDevicesCommand.NotifyCanExecuteChanged(); DisconnectCommand.NotifyCanExecuteChanged(); StartAuditCommand.NotifyCanExecuteChanged(); FindTargetServersCommand.NotifyCanExecuteChanged(); FindAllSitesOnDeviceCommand.NotifyCanExecuteChanged();
     }
-    public Task StopAsync() => _audit?.StopAsync() ?? Task.CompletedTask;
+    public Task StopAsync() => Task.WhenAll(_audit?.StopAsync() ?? Task.CompletedTask,
+        _investigations?.StopAsync() ?? Task.CompletedTask);
     public void Dispose()
     {
         if (_disposed) return; _disposed = true;

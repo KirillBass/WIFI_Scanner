@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using FluentFTP;
+using WirelessSecurityAnalyzer.Core.Acquisition;
+using WirelessSecurityAnalyzer.Infrastructure.Windows.Acquisition;
 using FluentFTP.Exceptions;
 using FluentFTP.Helpers;
 using Serilog;
@@ -11,7 +13,7 @@ using WirelessSecurityAnalyzer.Core.NetworkAudit;
 
 namespace WirelessSecurityAnalyzer.Infrastructure.Windows.NetworkAudit;
 
-public sealed class FtpCatalogReader(ILogger logger) : IResourceCatalogReader
+public sealed class FtpCatalogReader(ILogger logger) : IResourceCatalogReader, IResourceTransfer
 {
     public string Protocol => "FTP";
 
@@ -39,18 +41,8 @@ public sealed class FtpCatalogReader(ILogger logger) : IResourceCatalogReader
         {
             await client.Connect(ct).ConfigureAwait(false);
             loginCompleted = true;
-            var home = await ReadWorkingDirectoryAsync(client, ct).ConfigureAwait(false);
-            if (resourceRoot.Length > 0 && !string.Equals(home, resourceRoot, StringComparison.Ordinal))
-                return Fail(ResourceAccess.Unavailable, "Начальная папка FTP изменилась. Откройте корень заново.");
-            var folder = folders.Count == 0 ? home : home.TrimEnd('/') + "/" + string.Join('/', folders);
+            var (home, folder) = await SelectDirectoryAsync(client, resourceRoot, folders, ct).ConfigureAwait(false);
             path = FormatPath(endpoint, folder);
-            if (folders.Count > 0)
-            {
-                var reply = await client.Execute("CWD " + folder, ct).ConfigureAwait(false);
-                if (reply.Code != "250") throw new FtpCommandException(reply);
-                if (await ReadWorkingDirectoryAsync(client, ct).ConfigureAwait(false) != folder)
-                    return Fail(ResourceAccess.Unsupported, "Сервер перенаправил запрос в другую папку.");
-            }
 
             var parser = new FtpListParser(client);
             parser.Init(client.ServerOS, client.Config.ListingParser);
@@ -109,6 +101,10 @@ public sealed class FtpCatalogReader(ILogger logger) : IResourceCatalogReader
                 return Fail(ResourceAccess.Unavailable, "FTP-сервер не открыл или прервал канал данных.");
             return Fail(ResourceAccess.Unavailable, "FTP-сервер не завершил операцию.");
         }
+        catch (MaterialException ex)
+        {
+            return Fail(ResourceAccess.Unavailable, ex.Message);
+        }
         catch (InvalidDataException)
         {
             return Fail(ResourceAccess.Unsupported, "FTP-сервер вернул неизвестный формат пути, протокола или каталога.");
@@ -127,6 +123,57 @@ public sealed class FtpCatalogReader(ILogger logger) : IResourceCatalogReader
             catch (Exception ex) when (ex is IOException or SocketException or TimeoutException or FtpException or OperationCanceledException) { }
             logger.Debug("FTP catalogue {Address}:{Port}: entries {Count}, cancelled {Cancelled}, elapsed {ElapsedMs} ms",
                 endpoint.Address, endpoint.Port, count, token.IsCancellationRequested, watch.ElapsedMilliseconds);
+        }
+    }
+
+    private static async Task<(string Home, string Folder)> SelectDirectoryAsync(CatalogClient client, string root,
+        IReadOnlyList<string> folders, CancellationToken token)
+    {
+        var home = await ReadWorkingDirectoryAsync(client, token).ConfigureAwait(false);
+        if (root.Length > 0 && home != root)
+            throw new MaterialException("Начальная папка FTP изменилась. Откройте корень заново.");
+        if (folders.Count == 0) return (home, home);
+        var folder = home.TrimEnd('/') + "/" + string.Join('/', folders);
+        var reply = await client.Execute("CWD " + folder, token).ConfigureAwait(false);
+        if (reply.Code != "250") throw new FtpCommandException(reply);
+        if (await ReadWorkingDirectoryAsync(client, token).ConfigureAwait(false) != folder)
+            throw new MaterialException("Сервер перенаправил запрос в другую папку.");
+        return (home, folder);
+    }
+
+    public async Task ReadFileAsync(ResourceSelection source, Material item, ReceiveStream receive, CancellationToken token)
+    {
+        var endpoint = source.Endpoint;
+        var account = source.Account ?? new NetworkCredential("anonymous", "anonymous");
+        if (!endpoint.HasFileService || endpoint.Protocol != Protocol || !source.Network.Subnet.ContainsHost(endpoint.Target.Address) ||
+            !source.Items.Contains(item) || !ResourcePath.IsSegment(item.Name) || source.Folders.Any(f => !ResourcePath.IsSegment(f)) ||
+            account.UserName.Length == 0 || account.UserName.Any(char.IsControl) || account.Password.Any(char.IsControl))
+            throw new MaterialException("Выберите файл открытого каталога FTP.");
+        using var client = new CatalogClient(endpoint, source.Network, account);
+        try
+        {
+            await client.Connect(token);
+            var (_, directory) = await SelectDirectoryAsync(client, source.Root, source.Folders, token);
+            var path = directory.TrimEnd('/') + "/" + item.Name;
+            if (FormatPath(endpoint, path) != item.RemotePath || client.Encoding.GetString(client.Encoding.GetBytes(path)) != path)
+                throw new MaterialException("Путь файла или кодировка FTP изменились.");
+            await client.ReceiveAsync(path, item.Size, receive, token);
+        }
+        catch (FtpCommandException ex)
+        {
+            throw new MaterialException(ex.CompletionCode switch
+            {
+                "530" => "Сервер FTP отклонил учётные данные.",
+                "550" => "Файл FTP не найден или нет прав на чтение.",
+                "534" or "536" => "Сервер требует защищённое соединение.",
+                _ => "Сервер FTP не подтвердил передачу файла."
+            });
+        }
+        finally
+        {
+            using var quit = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            try { await client.Disconnect(quit.Token); }
+            catch (Exception ex) when (ex is IOException or SocketException or TimeoutException or FtpException or OperationCanceledException) { }
         }
     }
 
@@ -182,6 +229,16 @@ public sealed class FtpCatalogReader(ILogger logger) : IResourceCatalogReader
             if (!IPAddress.TryParse(host, out var address) || !address.Equals(endpoint.Target.Address))
                 throw new InvalidDataException();
             return base.ConnectAsync(stream, host, port, versions, token);
+        }
+
+        public async Task ReceiveAsync(string path, long? size, ReceiveStream receive, CancellationToken token)
+        {
+            var binary = await Execute("TYPE I", token);
+            if (binary.Code != "200") throw new FtpCommandException(binary);
+            using var data = await OpenDataStreamAsync("RETR " + path, 0, token);
+            await receive(data, new(size), token);
+            await data.CloseAsync(token);
+            if (LastReply.Code is not ("226" or "250")) throw new FtpCommandException(LastReply);
         }
 
         public async Task ReadListingAsync(bool machine, Action<string> publish, CancellationToken token)

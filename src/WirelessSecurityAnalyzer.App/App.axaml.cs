@@ -1,3 +1,5 @@
+using WirelessSecurityAnalyzer.Core.Acquisition;
+using WirelessSecurityAnalyzer.Infrastructure.Windows.Acquisition;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
@@ -85,11 +87,21 @@ public partial class App : Application
             services.AddSingleton<IServiceDetectionEngine, ServiceDetectionEngine>();
             services.AddSingleton(new HttpSiteDiscoveryOptions());
             services.AddSingleton<IHttpSiteHostResolver, HttpSiteHostResolver>();
-            services.AddSingleton<IHttpSiteDiscovery, HttpSiteDiscovery>();
+            services.AddSingleton<HttpSiteDiscovery>();
+            services.AddSingleton<IHttpSiteDiscovery>(p => p.GetRequiredService<HttpSiteDiscovery>());
             services.AddSingleton<SmbCatalogReader>();
             services.AddSingleton<IResourceCatalogReader>(p => p.GetRequiredService<SmbCatalogReader>());
             services.AddSingleton<ISmbShareEnumerator>(p => p.GetRequiredService<SmbCatalogReader>());
-            services.AddSingleton<IResourceCatalogReader, FtpCatalogReader>();
+            services.AddSingleton<FtpCatalogReader>();
+            services.AddSingleton<IResourceCatalogReader>(p => p.GetRequiredService<FtpCatalogReader>());
+            services.AddSingleton<IResourceTransfer>(p => p.GetRequiredService<FtpCatalogReader>());
+            services.AddSingleton<IResourceTransfer>(p => p.GetRequiredService<SmbCatalogReader>());
+            services.AddSingleton<IResourceTransfer>(p => p.GetRequiredService<HttpSiteDiscovery>());
+            services.AddSingleton<IInvestigationReader, InvestigationReader>();
+            services.AddSingleton<InvestigationDialogs>();
+            services.AddSingleton<IContentPreparation>(_ => new LocalDocumentWorker(Environment.ProcessPath!,
+                Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet" ? typeof(Program).Assembly.Location : null));
+            services.AddSingleton<IResourceAcquisitionService, ResourceAcquisitionService>();
             services.AddSingleton<INetworkAuditService, NetworkAuditService>();
             services.AddSingleton<ISystemSettingsService, WindowsSystemSettingsService>();
             services.AddSingleton<AccessPointsViewModel>();

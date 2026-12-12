@@ -11,7 +11,7 @@ using WirelessSecurityAnalyzer.Infrastructure.Windows.Network.Identity;
 namespace WirelessSecurityAnalyzer.Infrastructure.Windows.NetworkAudit;
 
 /// <summary>Bounded enrichment of an existing open endpoint; never enumerates addresses or ports.</summary>
-public sealed class HttpSiteDiscovery : IHttpSiteDiscovery, IDisposable
+public sealed partial class HttpSiteDiscovery : IHttpSiteDiscovery, IDisposable
 {
     private readonly IHttpSiteHostResolver _names;
     private readonly HttpSiteDiscoveryOptions _options;
@@ -178,11 +178,17 @@ public sealed class HttpSiteDiscovery : IHttpSiteDiscovery, IDisposable
                     {
                         using var document = new HtmlParser().ParseDocument(Decode(reply.Body!, reply.Charset));
                         var title = ProbeIo.Clean(document.Title, 512);
-                        pages.TryAdd(reply.Url.AbsoluteUri, new(reply.Url, reply.Code!.Value, title, depth == 0 ? "Стартовая страница" : "Найдена по ссылке"));
                         if (depth == 0) site = site with { Title = title };
                         var basis = reply.Url;
                         var baseHref = document.QuerySelector("base[href]")?.GetAttribute("href");
                         if (baseHref is not null && Uri.TryCreate(basis, baseHref, out var htmlBase)) basis = htmlBase;
+                        // Only record references from HTML already in memory. No extra requests during discovery.
+                        pages.TryAdd(reply.Url.AbsoluteUri, new(reply.Url, reply.Code!.Value, title,
+                            depth == 0 ? "Стартовая страница" : "Найдена по ссылке")
+                        {
+                            SizeBytes = reply.Body!.LongLength,
+                            Materials = PageMaterials(document, basis, site.Origin)
+                        });
                         foreach (var anchor in document.QuerySelectorAll("a[href]"))
                         {
                             var href = anchor.GetAttribute("href");
@@ -245,7 +251,7 @@ public sealed class HttpSiteDiscovery : IHttpSiteDiscovery, IDisposable
                 url = reply.Redirect;
             }
         }
-        private async Task<(HttpRobotsRules Rules, string Problem)> ReadRobotsAsync(Uri origin, CancellationToken token)
+        public async Task<(HttpRobotsRules Rules, string Problem)> ReadRobotsAsync(Uri origin, CancellationToken token)
         {
             var url = new Uri(origin, "robots.txt"); var visited = new HashSet<string>();
             for (var hops = 0; hops <= options.MaxRedirects; hops++)

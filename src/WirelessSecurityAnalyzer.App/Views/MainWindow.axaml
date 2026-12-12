@@ -4,6 +4,9 @@
         Title="Wireless Security Analyzer" Width="1280" Height="800" MinWidth="1000" MinHeight="620">
   <Grid RowDefinitions="Auto,*,Auto">
     <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1">
+      <DockPanel>
+      <Button DockPanel.Dock="Right" Content="Открыть исследование" Command="{Binding OpenInvestigationCommand}"
+              VerticalAlignment="Center" Margin="6,0,12,0" ToolTip.Tip="Открыть локальную папку с investigation.db без подключения к сети" />
       <TabStrip ItemsSource="{Binding Navigation}" SelectedItem="{Binding SelectedNavigation, Mode=TwoWay}">
         <TabStrip.ItemContainerTheme>
           <ControlTheme TargetType="TabStripItem" BasedOn="{StaticResource {x:Type TabStripItem}}" x:DataType="vm:NavigationItem">
@@ -16,6 +19,7 @@
           <DataTemplate x:DataType="vm:NavigationItem"><TextBlock Text="{Binding Title}" /></DataTemplate>
         </TabStrip.ItemTemplate>
       </TabStrip>
+      </DockPanel>
     </Border>
     <ContentControl Grid.Row="1" Content="{Binding CurrentPage}" Margin="12" />
     <Border Grid.Row="2" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0" Padding="12,4">
