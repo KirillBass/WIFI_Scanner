@@ -79,6 +79,7 @@ public sealed record TransferProgress(int Total, int Processed, int Saved, int R
 public interface IResourceAcquisitionService
 {
     string DefaultRoot { get; }
+    event EventHandler<string>? InvestigationChanged;
     Task<TransferProgress> SaveAsync(ResourceSelection source, IReadOnlyList<Material> selected, string root,
         bool prepare, IProgress<TransferProgress> progress, CancellationToken token);
 }

@@ -24,6 +24,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private readonly DevicesViewModel _devices;
     private readonly IWifiConnectionService? _connections;
     private readonly NetworkAuditViewModel? _audit;
+    private readonly DatabaseViewModel? _database;
     private readonly NavigationItem _defaultNavigation;
     private NavigationItem? _lastAvailableNavigation;
     private Guid _wifiSessionId;
@@ -33,17 +34,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public NetworkSessionViewModel? Session { get; }
     public MainWindowViewModel(AccessPointsViewModel accessPoints,
         ChannelsViewModel channels, SignalViewModel signal, DevicesViewModel devices, SettingsViewModel settings,
-        NetworkAuditViewModel? audit = null, NetworkSessionViewModel? session = null, IWifiConnectionService? connections = null)
+        NetworkAuditViewModel? audit = null, NetworkSessionViewModel? session = null, IWifiConnectionService? connections = null,
+        DatabaseViewModel? database = null)
     {
         _accessPoints = accessPoints;
         _signal = signal;
         _channels = channels;
         _devices = devices;
         _audit = audit; Session = session; _connections = connections;
+        _database = database;
         VersionText = settings.VersionText;
         var navigation = new List<NavigationItem> { new("Эфир", accessPoints), new("Каналы", channels),
             new("Сигнал", signal), new("Устройства", devices) };
         if (audit is not null) navigation.Add(new("Сетевой аудит", audit));
+        if (database is not null) navigation.Add(new("База данных", database));
         navigation.Add(new("Настройки", settings));
         Navigation = navigation.AsReadOnly();
         _wifiSessionId = Session?.Current.SessionId ?? Guid.Empty;
@@ -51,6 +55,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _defaultNavigation = Navigation.FirstOrDefault(n => n.Title == settings.StartupPage && n.IsAvailable) ?? DeviceNavigation;
         _lastAvailableNavigation = _defaultNavigation;
         _selectedNavigation = _defaultNavigation;
+        _database?.SetActive(_selectedNavigation.Page == _database);
         if (audit is not null) audit.PropertyChanged += OnActivityChanged;
         devices.PropertyChanged += OnActivityChanged;
         accessPoints.PropertyChanged += OnActivityChanged;
@@ -112,6 +117,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return;
         }
         _lastAvailableNavigation = value;
+        _database?.SetActive(value.Page == _database);
     }
 
     [RelayCommand]
@@ -131,6 +137,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _channels.Stop();
         _devices.Stop();
         _audit?.Dispose();
+        _database?.Dispose();
     }
 
     public async Task StopAsync()
@@ -139,6 +146,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         await Task.WhenAll(_accessPoints.StopAsync(), _signal.StopAsync(), _channels.StopAsync(), _devices.StopAsync(),
             _connections?.StopAsync() ?? Task.CompletedTask,
             _audit?.StopAsync() ?? Task.CompletedTask,
+            _database?.StopAsync() ?? Task.CompletedTask,
             InitializeCommand.ExecutionTask ?? Task.CompletedTask);
     }
 }

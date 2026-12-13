@@ -1,0 +1,100 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:WirelessSecurityAnalyzer.App.ViewModels"
+             xmlns:db="using:WirelessSecurityAnalyzer.Core.Acquisition"
+             x:Class="WirelessSecurityAnalyzer.App.Views.DatabaseView" x:DataType="vm:DatabaseViewModel">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" RowSpacing="8">
+    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="14">
+      <TextBlock Classes="title" Text="База данных" VerticalAlignment="Center" />
+      <TextBlock Grid.Column="1" Text="{Binding InvestigationName}" VerticalAlignment="Center"
+                 TextTrimming="CharacterEllipsis" Foreground="{DynamicResource MutedBrush}" />
+      <CheckBox Grid.Column="2" Content="Автообновление" IsChecked="{Binding AutoRefresh, Mode=TwoWay}"
+                ToolTip.Tip="После выгрузки и каждые 3 секунды, пока вкладка открыта" />
+      <Button Grid.Column="3" Content="Обновить" Classes="primary" Command="{Binding RefreshCommand}" />
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto,290" ColumnSpacing="8">
+      <TextBlock Text="Исследование" VerticalAlignment="Center" />
+      <ComboBox Grid.Column="1" ItemsSource="{Binding Locations}" SelectedItem="{Binding Location, Mode=TwoWay}"
+                HorizontalAlignment="Stretch" PlaceholderText="Выберите исследование">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:DatabaseLocation">
+            <TextBlock Text="{Binding Name}" ToolTip.Tip="{Binding PathToFile}" TextTrimming="CharacterEllipsis" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <Button Grid.Column="2" Content="Открыть папку…" Command="{Binding ChooseFolderCommand}" />
+      <TextBlock Grid.Column="3" Text="Таблица" VerticalAlignment="Center" Margin="6,0,0,0" />
+      <ComboBox Grid.Column="4" ItemsSource="{Binding Tables}" SelectedItem="{Binding Table, Mode=TwoWay}" HorizontalAlignment="Stretch" />
+    </Grid>
+    <SelectableTextBlock Grid.Row="2" Text="{Binding Location.PathToFile}" ToolTip.Tip="{Binding Location.PathToFile}"
+                         Foreground="{DynamicResource MutedBrush}" TextTrimming="CharacterEllipsis" />
+    <Grid Grid.Row="3" ColumnDefinitions="*,Auto,200,Auto" ColumnSpacing="8">
+      <TextBox Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Delay=300}"
+               PlaceholderText="Поиск по всем записям таблицы" MaxLength="512" />
+      <TextBlock Grid.Column="1" Text="Сортировка" VerticalAlignment="Center" Margin="6,0,0,0" />
+      <ComboBox Grid.Column="2" ItemsSource="{Binding SortFields}" SelectedIndex="{Binding SortIndex, Mode=TwoWay}"
+                HorizontalAlignment="Stretch">
+        <ComboBox.ItemTemplate>
+          <DataTemplate x:DataType="db:DatabaseField">
+            <TextBlock Text="{Binding Title}" ToolTip.Tip="{Binding Name}" />
+          </DataTemplate>
+        </ComboBox.ItemTemplate>
+      </ComboBox>
+      <Button Grid.Column="3" Content="{Binding Direction}" Command="{Binding ReverseSortCommand}" MinWidth="147"
+              HorizontalContentAlignment="Center" />
+    </Grid>
+    <Grid Grid.Row="4" ColumnDefinitions="2*,*" ColumnSpacing="10">
+      <Border Classes="card" Padding="0" ClipToBounds="True">
+        <Grid>
+          <TableView x:Name="Records" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected,Mode=TwoWay}"
+                     CanUserResizeColumns="True" AutoScrollToSelectedItem="False" ScrollViewer.AllowAutoHide="False" />
+          <TextBlock Text="{Binding EmptyText}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     Margin="24,48,24,16" MaxWidth="440" TextWrapping="Wrap" TextAlignment="Center" IsHitTestVisible="False" />
+        </Grid>
+      </Border>
+      <Border Grid.Column="1" Classes="card">
+        <Grid RowDefinitions="Auto,*" RowSpacing="8">
+          <TextBlock Classes="section" Text="Поля записи" />
+          <TextBlock Grid.Row="1" Text="Выберите строку в таблице" Classes="subtitle"
+                     IsVisible="{Binding Selected, Converter={x:Static ObjectConverters.IsNull}}" />
+          <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="8" Margin="0,0,10,0">
+              <ItemsControl ItemsSource="{Binding Fields}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="vm:DatabaseValue">
+                    <Grid ColumnDefinitions="112,*" ColumnSpacing="8" Margin="0,3">
+                      <TextBlock Classes="subtitle" Text="{Binding Field.Title}" ToolTip.Tip="{Binding Field.Name}" />
+                      <SelectableTextBlock Grid.Column="1" Text="{Binding Value}" TextWrapping="Wrap" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <StackPanel IsVisible="{Binding HasText}" Spacing="6">
+                <TextBlock Text="Текст" Classes="section" />
+                <TextBox Text="{Binding TextPage, Mode=OneWay}" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                         Height="214" ScrollViewer.VerticalScrollBarVisibility="Auto" />
+                <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding MultipleParts}">
+                  <Button Content="Назад" Command="{Binding BackTextCommand}" IsEnabled="{Binding PreviousText}" />
+                  <Button Content="Далее" Command="{Binding ForwardTextCommand}" IsEnabled="{Binding NextText}" />
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="5" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="14">
+      <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" />
+      <StackPanel Grid.Column="1" Spacing="6" Orientation="Horizontal">
+        <Button Content="Назад" Command="{Binding PreviousPageCommand}" IsEnabled="{Binding HasPrevious}" />
+        <Button Content="Далее" Command="{Binding NextPageCommand}" IsEnabled="{Binding HasNext}" />
+      </StackPanel>
+      <TextBlock Grid.Column="2" Text="{Binding Status}" VerticalAlignment="Center" TextWrapping="Wrap"
+                 Classes.warning="{Binding Warning}">
+        <TextBlock.Styles>
+          <Style Selector="TextBlock.warning"><Setter Property="Foreground" Value="{DynamicResource WarningBrush}" /></Style>
+        </TextBlock.Styles>
+      </TextBlock>
+      <TextBlock Grid.Column="3" Text="{Binding LastUpdate}" Classes="subtitle" VerticalAlignment="Center" />
+    </Grid>
+  </Grid>
+</UserControl>

@@ -22,5 +22,6 @@
     <DataTemplate DataType="vm:DevicesViewModel"><views:DevicesView /></DataTemplate>
     <DataTemplate DataType="vm:SettingsViewModel"><views:SettingsView /></DataTemplate>
     <DataTemplate DataType="vm:NetworkAuditViewModel"><views:NetworkAuditView /></DataTemplate>
+    <DataTemplate DataType="vm:DatabaseViewModel"><views:DatabaseView /></DataTemplate>
   </Application.DataTemplates>
 </Application>

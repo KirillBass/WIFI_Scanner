@@ -98,6 +98,8 @@ public partial class App : Application
             services.AddSingleton<IResourceTransfer>(p => p.GetRequiredService<SmbCatalogReader>());
             services.AddSingleton<IResourceTransfer>(p => p.GetRequiredService<HttpSiteDiscovery>());
             services.AddSingleton<IInvestigationReader, InvestigationReader>();
+            services.AddSingleton<IInvestigationDatabase, InvestigationDatabase>();
+            services.AddSingleton<DatabaseViewModel>();
             services.AddSingleton<InvestigationDialogs>();
             services.AddSingleton<IContentPreparation>(_ => new LocalDocumentWorker(Environment.ProcessPath!,
                 Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet" ? typeof(Program).Assembly.Location : null));

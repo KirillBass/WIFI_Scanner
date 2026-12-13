@@ -5,7 +5,7 @@ using WirelessSecurityAnalyzer.Core.Acquisition;
 namespace WirelessSecurityAnalyzer.Infrastructure.Windows.Acquisition;
 
 // One connection per operation. SQLite and the file rename have separate commit points.
-internal sealed class ResourceRepository : IDisposable
+internal sealed partial class ResourceRepository : IDisposable
 {
     private const int ApplicationId = 0x57534131;
     private const int Version = 1;
@@ -33,12 +33,17 @@ internal sealed class ResourceRepository : IDisposable
     private readonly SqliteConnection _db;
     public string Folder { get; }
 
+    internal static string DatabasePath(string folder)
+    {
+        foreach (var ext in new[] { "-journal", "-wal", "-shm" })
+            StoragePaths.Resolve(folder, "investigation.db" + ext);
+        return StoragePaths.Resolve(folder, "investigation.db");
+    }
+
     public ResourceRepository(string folder, ResourceSelection? source = null)
     {
         Folder = StoragePaths.Root(folder);
-        var path = StoragePaths.Resolve(Folder, "investigation.db");
-        foreach (var ext in new[] { "-journal", "-wal", "-shm" })
-            StoragePaths.Resolve(Folder, "investigation.db" + ext);
+        var path = DatabasePath(Folder);
         var create = source != null && !File.Exists(path);
         if (create) Directory.CreateDirectory(Folder);
         _db = new(new SqliteConnectionStringBuilder

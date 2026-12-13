@@ -15,6 +15,7 @@ public sealed class ResourceAcquisitionService(INetworkSessionService sessions, 
 {
     private readonly SemaphoreSlim _singleWriter = new(1, 1);
     public string DefaultRoot => Path.Combine(PortableData.DirectoryPath, "Investigations");
+    public event EventHandler<string>? InvestigationChanged;
 
     public Task<TransferProgress> SaveAsync(ResourceSelection source, IReadOnlyList<Material> selected, string root,
         bool prepare, IProgress<TransferProgress> progress, CancellationToken token)
@@ -143,6 +144,13 @@ public sealed class ResourceAcquisitionService(INetworkSessionService sessions, 
         {
             sessions.Updated -= Observe;
             _singleWriter.Release();
+            // EXCLUSIVE holds the lock across commits until the writer has been disposed.
+            // Interrupted exports may also have committed rows.
+            if (state.Directory is { } folder)
+            {
+                try { InvestigationChanged?.Invoke(this, folder); }
+                catch (Exception ex) { logger.Warning("Investigation notification failed: {Type}", ex.GetType().Name); }
+            }
         }
     }
 
