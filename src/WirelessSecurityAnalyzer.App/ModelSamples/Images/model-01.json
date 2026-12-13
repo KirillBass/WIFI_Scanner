@@ -1,0 +1,15 @@
+{
+  "Name": "SDCA \u00B7 demo.warm",
+  "Version": "demo-1",
+  "Input": "Images",
+  "CategoryId": "demo.warm",
+  "Hash": "1341c1b2b0afb77c9cb880baf0930f1c58dbe9f3e675e5ee8d1168466653a7b5",
+  "Threshold": 0.49794695898890495,
+  "ScoreType": "Probability",
+  "Schema": "rgb/8x8/mean/255/v1",
+  "Library": "5.0.1",
+  "Source": "WSA \u00B7 \u0441\u0438\u043D\u0442\u0435\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0435 \u0440\u0443\u0441\u0441\u043A\u0438\u0435 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u044F \u0438 \u0446\u0432\u0435\u0442\u043D\u044B\u0435 \u043C\u043E\u0437\u0430\u0438\u043A\u0438, seed 1701",
+  "Training": "ML.NET 5.0.1 \u00B7 SdcaLogisticRegression \u00B7 seed=1701 \u00B7 threads=1 \u00B7 iterations\u226480 \u00B7 F1 validation \u00B7 data=8c4c14d50865759f9514b76cd494dced18a6218751571102a4160c29f777f22d",
+  "Metrics": "n=28/10/10 \u00B7 validation TP/FP/TN/FN=5/0/5/0 P=1.000 R=1.000 F1=1.000 \u00B7 test TP/FP/TN/FN=5/0/5/0 P=1.000 R=1.000 F1=1.000",
+  "Demo": true
+}

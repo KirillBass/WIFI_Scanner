@@ -17,12 +17,12 @@ internal sealed partial class ResourceRepository
     internal CancellationTokenRegistration InterruptOnCancellation(CancellationToken token) =>
         token.Register(() => SQLitePCL.raw.sqlite3_interrupt(_db.Handle));
 
-    // The four names, column names and primary keys all come from DatabaseTable.All.
+    // The table names, column names and primary keys all come from DatabaseTable.All.
     internal void CheckTables()
     {
-        if (Scalar("PRAGMA application_id") != ApplicationId || Scalar("PRAGMA user_version") != Version)
+        if (Scalar("PRAGMA application_id") != ApplicationId || Scalar("PRAGMA user_version") is not (Version or AnalysisVersion))
             throw new InvalidDataException();
-        foreach (var table in DatabaseTable.All)
+        foreach (var table in HasAnalysis ? DatabaseTable.WithAnalysis : DatabaseTable.All)
         {
             if (Scalar("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name=$name AND rootpage>0",
                     ("name", table.Name)) != 1)
@@ -127,6 +127,6 @@ internal sealed partial class ResourceRepository
         token.ThrowIfCancellationRequested();
         var details = active == null ? null : Details(table, active.Key, tx);
         tx.Commit();
-        return new(name, total, matches, page, rows, details);
+        return new(name, total, matches, page, rows, details) { HasAnalysis = HasAnalysis };
     }
 }

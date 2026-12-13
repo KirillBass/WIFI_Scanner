@@ -1,0 +1,15 @@
+{
+  "Name": "SDCA \u00B7 demo.garden",
+  "Version": "demo-1",
+  "Input": "Text",
+  "CategoryId": "demo.garden",
+  "Hash": "d34ff6981cd4e82b4c0c6de7ebe6934c342f68207ac8e65f35d2bc22ddca0ba9",
+  "Threshold": 0.3853832334280014,
+  "ScoreType": "Probability",
+  "Schema": "words\u002Bchars/nfc/max4096/v1",
+  "Library": "5.0.1",
+  "Source": "WSA \u00B7 \u0441\u0438\u043D\u0442\u0435\u0442\u0438\u0447\u0435\u0441\u043A\u0438\u0435 \u0440\u0443\u0441\u0441\u043A\u0438\u0435 \u043F\u0440\u0435\u0434\u043B\u043E\u0436\u0435\u043D\u0438\u044F \u0438 \u0446\u0432\u0435\u0442\u043D\u044B\u0435 \u043C\u043E\u0437\u0430\u0438\u043A\u0438, seed 1701",
+  "Training": "ML.NET 5.0.1 \u00B7 SdcaLogisticRegression \u00B7 seed=1701 \u00B7 threads=1 \u00B7 iterations\u226480 \u00B7 F1 validation \u00B7 data=8c4c14d50865759f9514b76cd494dced18a6218751571102a4160c29f777f22d",
+  "Metrics": "n=29/9/10 \u00B7 validation TP/FP/TN/FN=3/1/5/0 P=0.750 R=1.000 F1=0.857 \u00B7 test TP/FP/TN/FN=4/1/5/0 P=0.800 R=1.000 F1=0.889",
+  "Demo": true
+}

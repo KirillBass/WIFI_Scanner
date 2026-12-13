@@ -65,7 +65,7 @@ public sealed partial class DatabaseViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<DatabaseLocation> Locations { get; } = [];
     public ObservableCollection<DatabaseRow> Rows { get; } = [];
-    public IReadOnlyList<DatabaseTable> Tables => DatabaseTable.All;
+    [ObservableProperty] private IReadOnlyList<DatabaseTable> _tables = DatabaseTable.All;
     public IReadOnlyList<DatabaseField> SortFields => Table.Fields;
     [ObservableProperty] private DatabaseLocation? _location;
     [ObservableProperty] private DatabaseTable _table = DatabaseTable.Materials;
@@ -136,6 +136,8 @@ public sealed partial class DatabaseViewModel : ViewModelBase, IDisposable
     partial void OnLocationChanged(DatabaseLocation? value)
     {
         InvestigationName = "";
+        if (!DatabaseTable.All.Contains(Table)) Table = DatabaseTable.Materials;
+        Tables = DatabaseTable.All;
         ResetSnapshot();
         if (!_applying) Schedule(Request.Page);
     }
@@ -321,6 +323,7 @@ public sealed partial class DatabaseViewModel : ViewModelBase, IDisposable
 
     private void Apply(DatabasePage page)
     {
+        Tables = page.HasAnalysis ? DatabaseTable.WithAnalysis : DatabaseTable.All;
         InvestigationName = page.InvestigationName;
         _page = page.Page;
         var known = Rows.ToDictionary(r => r.Key);

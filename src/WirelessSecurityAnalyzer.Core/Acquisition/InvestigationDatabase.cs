@@ -41,6 +41,28 @@ public sealed class DatabaseTable
             new("HandlerVersion", "Версия обработчика"), new("Message", "Сообщение"))
     ]);
 
+    public static IReadOnlyList<DatabaseTable> WithAnalysis { get; } = Array.AsReadOnly<DatabaseTable>(
+    [
+        .. All,
+        new("AnalysisRuns", "Запуски", new("Id", "ID"), new("State", "Состояние"), new("Started", "Начало"),
+            new("Ended", "Завершение"), new("InvestigationId", "Исследование"), new("Name", "Название"),
+            new("Network", "Сеть"), new("Parameters", "Выбор"), new("Setup", "Версии и условия")),
+        new("AnalysisRunItems", "Проверки", new("Id", "ID"), new("RunId", "Запуск"), new("ResourceId", "Материал"),
+            new("Name", "Имя"), new("Source", "Источник"), new("Status", "Состояние"), new("SignState", "Сигнатуры"),
+            new("MlState", "ML.NET"), new("Integrity", "Целостность"), new("Preparation", "Подготовка"),
+            new("Snapshot", "Исходные данные"), new("SignKey", "Версия правил"), new("MlKey", "Версия моделей"),
+            new("SignNote", "Сведения о правилах"), new("MlNote", "Сведения о модели"), new("Categories", "Категории"),
+            new("SignLabel", "Итог правил"), new("MlLabel", "Итог ML"), new("Outcome", "Вывод")),
+        new("AnalysisResults", "Методы", new("Id", "ID"), new("ItemId", "Проверка"), new("Method", "Метод"),
+            new("CategoryId", "Категория"), new("Positive", "Признаки"), new("Score", "Оценка"),
+            new("Threshold", "Порог"), new("ScoreType", "Тип оценки"), new("Model", "Модель")),
+        new("SignatureMatches", "Совпадения", new("Id", "ID"), new("ResultId", "Результат"),
+            new("RuleId", "Правило"), new("Revision", "Редакция"), new("Fragment", "Фрагмент"),
+            new("Offset", "Позиция"), new("Length", "Длина"), new("Occurrences", "Вхождений")),
+        new("ReviewDecisions", "Решения", new("Id", "ID"), new("ItemId", "Проверка"),
+            new("CategoryId", "Категория"), new("Verdict", "Решение"), new("Comment", "Комментарий"), new("Time", "Дата"))
+    ]);
+
     public static DatabaseTable Materials => All[2];
 }
 
@@ -52,7 +74,10 @@ public sealed record DatabaseQuery(DatabaseTable Table, string Search = "", int 
 
 public sealed record DatabaseRecord(string Key, IReadOnlyList<string?> Values);
 public sealed record DatabasePage(string InvestigationName, long Total, long Matches, long Page,
-    IReadOnlyList<DatabaseRecord> Rows, DatabaseRecord? Details);
+    IReadOnlyList<DatabaseRecord> Rows, DatabaseRecord? Details)
+{
+    public bool HasAnalysis { get; init; }
+}
 
 // One serial reader per database tab. No transaction is held between operations.
 public interface IInvestigationDatabase : IDisposable

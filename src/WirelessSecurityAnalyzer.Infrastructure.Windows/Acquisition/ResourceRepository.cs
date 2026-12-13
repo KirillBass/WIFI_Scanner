@@ -40,7 +40,9 @@ internal sealed partial class ResourceRepository : IDisposable
         return StoragePaths.Resolve(folder, "investigation.db");
     }
 
-    public ResourceRepository(string folder, ResourceSelection? source = null)
+    public ResourceRepository(string folder, ResourceSelection? source = null) : this(folder, source, false) { }
+
+    internal ResourceRepository(string folder, ResourceSelection? source, bool analysisWrite)
     {
         Folder = StoragePaths.Root(folder);
         var path = DatabasePath(Folder);
@@ -49,13 +51,13 @@ internal sealed partial class ResourceRepository : IDisposable
         _db = new(new SqliteConnectionStringBuilder
         {
             DataSource = path, Pooling = false, ForeignKeys = true, DefaultTimeout = 2,
-            Mode = create ? SqliteOpenMode.ReadWriteCreate : source == null ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite
+            Mode = create ? SqliteOpenMode.ReadWriteCreate : source == null && !analysisWrite ? SqliteOpenMode.ReadOnly : SqliteOpenMode.ReadWrite
         }.ToString());
         try
         {
             _db.Open();
             Run("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;");
-            if (!create && (Scalar("PRAGMA application_id") != ApplicationId || Scalar("PRAGMA user_version") != Version))
+            if (!create && (Scalar("PRAGMA application_id") != ApplicationId || Scalar("PRAGMA user_version") is not (Version or AnalysisVersion)))
                 throw new MaterialException("Выберите папку исследования с поддерживаемой базой investigation.db.");
             if (source == null) return;
             Run("PRAGMA locking_mode=EXCLUSIVE; PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL;");

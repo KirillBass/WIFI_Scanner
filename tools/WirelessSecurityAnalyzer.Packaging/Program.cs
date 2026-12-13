@@ -186,8 +186,24 @@ static class Package
             throw new InvalidOperationException("Apphost does not point to the packaged managed entry point.");
         if (manifest.RuntimeIdentifier == "win-x64")
         {
-            foreach (var library in new[] { "Microsoft.Data.Sqlite.dll", "e_sqlite3.dll", "SQLitePCLRaw.provider.e_sqlite3.dll", "UglyToad.PdfPig.dll" })
+            foreach (var library in new[] { "Microsoft.Data.Sqlite.dll", "e_sqlite3.dll", "SQLitePCLRaw.provider.e_sqlite3.dll", "UglyToad.PdfPig.dll",
+                         "Microsoft.ML.Data.dll", "Microsoft.ML.StandardTrainers.dll", "Microsoft.ML.Transforms.dll",
+                         "DocumentFormat.OpenXml.dll", "DocumentFormat.OpenXml.Framework.dll", "libSkiaSharp.dll" })
                 _ = RequireFile(runtime, library);
+            foreach (var kind in new[] { "Text", "Images" })
+            {
+                var catalogs = payload.Where(p => p.StartsWith($"ModelSamples/{kind}/", StringComparison.Ordinal)
+                    && p.EndsWith(".json", StringComparison.Ordinal)).ToArray();
+                if (catalogs.Length == 0) throw new InvalidOperationException($"Missing {kind} model samples.");
+                foreach (var json in catalogs)
+                {
+                    using var model = JsonDocument.Parse(File.ReadAllText(RequireFile(runtime, json)));
+                    if (!model.RootElement.GetProperty("Demo").GetBoolean() ||
+                        model.RootElement.GetProperty("Input").GetString() != kind ||
+                        model.RootElement.GetProperty("Hash").GetString() != Hash(RequireFile(runtime, Path.ChangeExtension(json, ".zip"))))
+                        throw new InvalidOperationException($"Invalid model sample: {json}");
+                }
+            }
             using (var sqlite = new PEReader(File.OpenRead(RequireFile(runtime, "e_sqlite3.dll"))))
                 if (sqlite.PEHeaders.CoffHeader.Machine != Machine.Amd64 || sqlite.HasMetadata)
                     throw new InvalidOperationException("Expected a native Windows x64 SQLite library.");

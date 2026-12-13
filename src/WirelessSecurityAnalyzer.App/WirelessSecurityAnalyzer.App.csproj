@@ -7,6 +7,7 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="ModelSamples/*/*.json;ModelSamples/*/*.zip" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="../WirelessSecurityAnalyzer.Core/WirelessSecurityAnalyzer.Core.csproj" />
     <ProjectReference Include="../WirelessSecurityAnalyzer.Infrastructure.Windows/WirelessSecurityAnalyzer.Infrastructure.Windows.csproj" />
     <PackageReference Include="Avalonia" />

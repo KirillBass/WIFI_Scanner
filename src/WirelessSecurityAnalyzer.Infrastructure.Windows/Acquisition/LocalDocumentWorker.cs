@@ -1,3 +1,4 @@
+using WirelessSecurityAnalyzer.Infrastructure.Windows.Content;
 using System.Diagnostics;
 using System.Text.Json;
 using WirelessSecurityAnalyzer.Core.Acquisition;
@@ -9,7 +10,7 @@ namespace WirelessSecurityAnalyzer.Infrastructure.Windows.Acquisition;
 public sealed class LocalDocumentWorker(string executable, string? assembly = null) : IContentPreparation
 {
     public const string Switch = "--prepare-local-document";
-    private sealed record Job(string Path, string MediaType, string Charset);
+    private sealed record Job(string Path, string MediaType, string Charset, bool Pixels = false);
 
     public static int Run()
     {
@@ -18,6 +19,11 @@ public sealed class LocalDocumentWorker(string executable, string? assembly = nu
             var job = JsonSerializer.Deserialize<Job>(Console.ReadLine() ?? "");
             if (job == null) return 1;
             var path = StoragePaths.Root(job.Path);
+            if (job.Pixels)
+            {
+                JsonSerializer.Serialize(Console.OpenStandardOutput(), ModelInput.Image(path, CancellationToken.None));
+                return 0;
+            }
             var result = new ContentExtractionService().Extract(path, job.MediaType, job.Charset, CancellationToken.None);
             JsonSerializer.Serialize(Console.OpenStandardOutput(), result);
             return 0;
@@ -30,6 +36,21 @@ public sealed class LocalDocumentWorker(string executable, string? assembly = nu
         token.ThrowIfCancellationRequested();
         if (ContentExtractionService.Kind(path, mediaType) is "Image" or "Other")
             return new ContentExtractionService().Extract(path, mediaType, charset, token);
+        try
+        {
+            var result = await Execute<ExtractedContent>(new(path, mediaType, charset), token);
+            if (result != null) return result;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        { return new(PreparationState.Partial, Message: "Истекло время подготовки документа."); }
+        return new(PreparationState.Failed, Message: "Обработчик не смог прочитать документ в пределах доступной памяти.");
+    }
+
+    internal Task<ModelInput?> DecodeAsync(string path, CancellationToken token) =>
+        Execute<ModelInput>(new(path, "", "", true), token);
+
+    private async Task<T?> Execute<T>(Job job, CancellationToken token) where T : class
+    {
         var start = new ProcessStartInfo(executable)
         {
             UseShellExecute = false, CreateNoWindow = true,
@@ -45,16 +66,14 @@ public sealed class LocalDocumentWorker(string executable, string? assembly = nu
         try
         {
             var discard = process.StandardError.BaseStream.CopyToAsync(Stream.Null, limit.Token);
-            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(new Job(path, mediaType, charset)).AsMemory(), limit.Token);
+            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(job).AsMemory(), limit.Token);
             process.StandardInput.Close();
-            var content = await JsonSerializer.DeserializeAsync<ExtractedContent>(process.StandardOutput.BaseStream,
+            var content = await JsonSerializer.DeserializeAsync<T>(process.StandardOutput.BaseStream,
                 cancellationToken: limit.Token);
             await process.WaitForExitAsync(limit.Token);
             await discard;
             if (process.ExitCode == 0 && content != null) return content;
         }
-        catch (OperationCanceledException) when (!token.IsCancellationRequested)
-        { return new(PreparationState.Partial, Message: "Истекло время подготовки документа."); }
         catch (Exception ex) when (ex is IOException or JsonException) { token.ThrowIfCancellationRequested(); }
         finally
         {
@@ -64,6 +83,6 @@ public sealed class LocalDocumentWorker(string executable, string? assembly = nu
                 await process.WaitForExitAsync(CancellationToken.None);
             }
         }
-        return new(PreparationState.Failed, Message: "Обработчик не смог прочитать документ в пределах доступной памяти.");
+        return null;
     }
 }

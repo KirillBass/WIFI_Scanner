@@ -1,0 +1,58 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:WirelessSecurityAnalyzer.App.ViewModels"
+        x:Class="WirelessSecurityAnalyzer.App.Views.SignatureEditor" x:DataType="vm:SignatureEditorViewModel"
+        Title="База сигнатур" Width="870" Height="630" MinWidth="720" MinHeight="480" WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10" Margin="14">
+    <Grid ColumnDefinitions="240,*,Auto" ColumnSpacing="10">
+      <ComboBox ItemsSource="{Binding Tabs}" SelectedIndex="{Binding Tab,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+      <TextBlock Grid.Column="1" Text="{Binding Revision}" VerticalAlignment="Center" />
+      <Button Grid.Column="2" Content="Добавить" Command="{Binding AddCommand}" />
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="*,1.65*" ColumnSpacing="12">
+      <Grid RowDefinitions="Auto,*" RowSpacing="8">
+        <TextBox Text="{Binding Search,Mode=TwoWay}" PlaceholderText="Поиск по тексту, ID или источнику" />
+        <ListBox Grid.Row="1" ItemsSource="{Binding Entries}" SelectedItem="{Binding Current,Mode=TwoWay}">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="vm:SignatureEditorViewModel+Entry">
+              <StackPanel Spacing="4">
+                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" MaxWidth="260" />
+                <TextBlock Text="{Binding Id}" Classes="subtitle" FontSize="11" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
+      <Border Grid.Column="1" Classes="card">
+        <ScrollViewer>
+          <StackPanel Spacing="6" Margin="0,0,10,0">
+            <TextBlock Text="Постоянный идентификатор" Classes="section" />
+            <TextBox Text="{Binding Id,Mode=TwoWay}" IsEnabled="{Binding New}" MaxLength="80" />
+            <TextBox IsVisible="{Binding !RuleMode}" PlaceholderText="Название категории" Text="{Binding Title,Mode=TwoWay}" MaxLength="100" />
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding RuleMode}">
+              <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+              <ComboBox Grid.Column="1" ItemsSource="{Binding Types}" SelectedIndex="{Binding Kind,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+            </Grid>
+            <TextBlock Classes="subtitle" Text="{Binding Hint}" />
+            <TextBox Text="{Binding Text,Mode=TwoWay}" AcceptsReturn="True" Height="90" MaxLength="4096" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsCombination}">
+              <TextBlock Text="Минимум разных признаков" VerticalAlignment="Center" />
+              <TextBox Text="{Binding Minimum,Mode=TwoWay}" MinWidth="65" />
+            </StackPanel>
+            <TextBlock Text="Источник или основание" Classes="section" />
+            <TextBox Text="{Binding Source,Mode=TwoWay}" MaxLength="512" />
+            <CheckBox Content="Учитывать регистр" IsVisible="{Binding RuleMode}" IsChecked="{Binding MatchCase,Mode=TwoWay}" />
+            <StackPanel Orientation="Horizontal" Spacing="14">
+              <CheckBox Content="Включено" IsChecked="{Binding Enabled,Mode=TwoWay}" />
+              <CheckBox Content="Демонстрационный пример" IsChecked="{Binding Demo,Mode=TwoWay}" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+    </Grid>
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+      <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" />
+      <Button Grid.Column="1" Content="Сохранить" Classes="primary" Command="{Binding SaveCommand}" />
+      <Button Grid.Column="2" Content="Закрыть" Click="CloseClick" />
+    </Grid>
+  </Grid>
+</Window>

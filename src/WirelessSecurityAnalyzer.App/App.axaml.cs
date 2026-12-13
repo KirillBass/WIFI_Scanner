@@ -1,3 +1,5 @@
+using WirelessSecurityAnalyzer.Core.Content;
+using WirelessSecurityAnalyzer.Infrastructure.Windows.Content;
 using WirelessSecurityAnalyzer.Core.Acquisition;
 using WirelessSecurityAnalyzer.Infrastructure.Windows.Acquisition;
 using Avalonia;
@@ -98,7 +100,10 @@ public partial class App : Application
             services.AddSingleton<IResourceTransfer>(p => p.GetRequiredService<SmbCatalogReader>());
             services.AddSingleton<IResourceTransfer>(p => p.GetRequiredService<HttpSiteDiscovery>());
             services.AddSingleton<IInvestigationReader, InvestigationReader>();
-            services.AddSingleton<IInvestigationDatabase, InvestigationDatabase>();
+            services.AddTransient<IInvestigationDatabase, InvestigationDatabase>();
+            services.AddSingleton<ISignatureLibrary, SignatureLibrary>();
+            services.AddSingleton<IContentAnalysis, ContentAnalysisService>();
+            services.AddSingleton<ContentAnalysisViewModel>();
             services.AddSingleton<DatabaseViewModel>();
             services.AddSingleton<InvestigationDialogs>();
             services.AddSingleton<IContentPreparation>(_ => new LocalDocumentWorker(Environment.ProcessPath!,

@@ -9,6 +9,9 @@
     <PackageReference Include="AngleSharp" />
     <PackageReference Include="FluentFTP" />
     <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Microsoft.ML" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="DocumentFormat.OpenXml" />
     <PackageReference Include="PdfPig" />
   </ItemGroup>
 </Project>

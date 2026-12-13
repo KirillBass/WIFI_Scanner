@@ -23,5 +23,6 @@
     <DataTemplate DataType="vm:SettingsViewModel"><views:SettingsView /></DataTemplate>
     <DataTemplate DataType="vm:NetworkAuditViewModel"><views:NetworkAuditView /></DataTemplate>
     <DataTemplate DataType="vm:DatabaseViewModel"><views:DatabaseView /></DataTemplate>
+    <DataTemplate DataType="vm:ContentAnalysisViewModel"><views:ContentAnalysisView /></DataTemplate>
   </Application.DataTemplates>
 </Application>
