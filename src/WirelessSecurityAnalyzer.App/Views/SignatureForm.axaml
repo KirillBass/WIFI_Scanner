@@ -1,0 +1,40 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:WirelessSecurityAnalyzer.App.ViewModels"
+        x:Class="WirelessSecurityAnalyzer.App.Views.SignatureForm" x:DataType="vm:SignatureDraft"
+        Title="{Binding Heading}" Width="620" Height="565" MinWidth="500" MinHeight="420" WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="*,Auto,Auto" RowSpacing="10" Margin="14">
+    <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+      <StackPanel x:Name="Form" Spacing="6" Margin="0,0,10,0">
+        <TextBlock Text="Постоянный идентификатор" Classes="section" />
+        <TextBox Text="{Binding Id,Mode=TwoWay}" IsReadOnly="{Binding !New}" MaxLength="80" PlaceholderText="Латинские буквы, цифры, точка, дефис или подчёркивание" />
+        <TextBlock Text="Название категории" Classes="section" IsVisible="{Binding !RuleMode}" />
+        <TextBox IsVisible="{Binding !RuleMode}" Text="{Binding Title,Mode=TwoWay}" MaxLength="100" />
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="6" IsVisible="{Binding RuleMode}">
+          <TextBlock Text="Категория" Classes="section" />
+          <TextBlock Grid.Column="1" Text="Тип правила" Classes="section" />
+          <ComboBox Grid.Row="1" ItemsSource="{Binding Categories}" SelectedItem="{Binding Category,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+          <ComboBox Grid.Row="1" Grid.Column="1" ItemsSource="{x:Static vm:SignatureDraft.Types}" SelectedIndex="{Binding Kind,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+        </Grid>
+        <TextBlock Text="{Binding TextLabel}" Classes="section" />
+        <TextBlock Classes="subtitle" Text="{Binding Hint}" />
+        <TextBox Text="{Binding Text,Mode=TwoWay}" AcceptsReturn="True" Height="90" MaxLength="4096" TextWrapping="Wrap" />
+        <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsCombination}">
+          <TextBlock Text="Минимум разных признаков" VerticalAlignment="Center" />
+          <TextBox Text="{Binding Minimum,Mode=TwoWay}" MinWidth="65" />
+        </StackPanel>
+        <TextBlock Text="Источник или основание" Classes="section" />
+        <TextBox Text="{Binding Source,Mode=TwoWay}" MaxLength="512" />
+        <WrapPanel>
+          <CheckBox Content="Включено" IsChecked="{Binding Enabled,Mode=TwoWay}" Margin="0,0,14,0" />
+          <CheckBox Content="Учитывать регистр" IsVisible="{Binding RuleMode}" IsEnabled="{Binding CanMatchCase}" IsChecked="{Binding MatchCase,Mode=TwoWay}" Margin="0,0,14,0" />
+          <CheckBox Content="Демонстрационный пример" IsChecked="{Binding Demo,Mode=TwoWay}" IsEnabled="{Binding CanChangeDemo}" />
+        </WrapPanel>
+      </StackPanel>
+    </ScrollViewer>
+    <TextBlock Grid.Row="1" x:Name="Feedback" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" />
+    <StackPanel Grid.Row="2" x:Name="Actions" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Content="Отмена" Click="CancelClick" IsCancel="True" />
+      <Button Content="Сохранить" Classes="primary" Click="SaveClick" />
+    </StackPanel>
+  </Grid>
+</Window>

@@ -26,7 +26,7 @@ public sealed class HttpServiceDetector : IServiceDetector
         var value = server is null ? "" : ProbeIo.Clean(server[7..], 256);
         var (product, version) = ProbeIo.HttpProduct(value);
         return new(tls ? "HTTPS" : "HTTP", product, version, ServiceConfidence.High,
-            $"{ProbeIo.Clean(lines[0], 160)}" + (server is null ? " · Server не объявлен." : $" · Server: {value}"),
+            $"{ProbeIo.Clean(lines[0], 160)}" + (server is null ? ", Server не объявлен." : $", Server: {value}"),
             "HTTP HEAD /; перенаправления не выполнялись. Server - сведения, объявленные сервером.");
     }
 }
@@ -56,7 +56,7 @@ public sealed class HttpsServiceDetector : IServiceDetector
             ApplicationProtocols = [SslApplicationProtocol.Http11],
             CertificateChainPolicy = new X509ChainPolicy { RevocationMode = X509RevocationMode.NoCheck, DisableCertificateDownloads = true }
         }, cancellationToken).ConfigureAwait(false);
-        metadata += $"\nTLS: {tls.SslProtocol} · ALPN: {tls.NegotiatedApplicationProtocol}";
+        metadata += $"\nTLS: {tls.SslProtocol}, ALPN: {tls.NegotiatedApplicationProtocol}";
         try
         {
             var http = await HttpServiceDetector.ReadAsync(tls, probe, true, cancellationToken).ConfigureAwait(false);

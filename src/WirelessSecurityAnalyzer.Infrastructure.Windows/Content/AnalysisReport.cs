@@ -168,31 +168,33 @@ internal static class AnalysisReport
         }
         P("Отчёт о выявленных признаках потенциально запрещённого контента", 1);
         P($"Wireless Security Analyzer   /   Сформирован {DateTimeOffset.Now:dd.MM.yyyy HH:mm zzz}");
-        P($"Запуск № {run.Id}   ·   {AnalysisLabels.State(run.State)}", 2);
-        P($"{run.Name} · ID {run.InvestigationId}");
-        P($"Сеть исследования · {run.Network}");
-        P($"Начало {run.Started.ToLocalTime():dd.MM.yyyy HH:mm:ss zzz} · окончание {run.Ended?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss zzz") ?? "не зафиксировано"}");
+        P($"Запуск № {run.Id}, {AnalysisLabels.State(run.State)}", 2);
+        P($"{run.Name}, ID {run.InvestigationId}");
+        P($"Сеть исследования {AnalysisLabels.Fields(run.Network)}");
+        P($"Начало {run.Started.ToLocalTime():dd.MM.yyyy HH:mm:ss zzz}, окончание {run.Ended?.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss zzz") ?? "не зафиксировано"}");
         if (first.HasValue) P($"Материалы получены с {first?.ToLocalTime():dd.MM.yyyy HH:mm:ss zzz} по {last?.ToLocalTime():dd.MM.yyyy HH:mm:ss zzz}");
-        P($"Источники · {string.Join(", ", selection.Sources)}. Область · {AnalysisLabels.ScopeName(selection.Scope)}.");
+        P($"Источники {string.Join(", ", selection.Sources)}. Выбор материалов «{AnalysisLabels.ScopeName(selection.Scope)}».");
         P("Методы и условия", 2);
-        P($"Версии обработки архива · {string.Join(", ", handlers.Order())}. Смещения указаны от начала текста в единицах UTF-16.");
+        P($"Версии обработки архива {string.Join(", ", handlers.Order())}. Смещения указаны от начала текста в единицах UTF-16.");
         if (selection.Signatures)
         {
-            P($"Сигнатуры · редакция {setup.Rules.Revision} · SHA-256 {setup.Rules.Hash}");
+            P($"Сигнатуры, редакция {setup.Rules.Revision}, SHA-256 {setup.Rules.Hash}");
             if (setup.Rules.Active.Any(x => x.Demo)) P("Использованы демонстрационные правила.");
         }
         if (selection.Ml)
         {
-            P("ML.NET · независимые бинарные модели. Для текста берётся максимальная оценка по фрагментам.");
+            P("В ML.NET использованы независимые бинарные модели. Для текста берётся максимальная оценка по фрагментам.");
             foreach (var model in setup.Models)
-                P($"{model.Input} · {model.Name} · {model.Version} · {setup.NameOf(model.CategoryId)} · " +
-                    $"{model.ScoreType} ≥ {model.Threshold:G8} · {(model.Demo ? "Тестовая модель. " : "")}{model.Source} · SHA-256 {model.Hash}");
-            foreach (var issue in setup.ModelIssues) P(issue);
+                P($"{model.Input}, {AnalysisLabels.Caption(model.Name)}, {model.Version}, {setup.DisplayNameOf(model.CategoryId)}, " +
+                    $"{model.ScoreType} ≥ {model.Threshold:G8}. {(model.Demo ? "Тестовая модель. " : "")}{AnalysisLabels.Caption(model.Source)}, SHA-256 {model.Hash}");
+            foreach (var issue in setup.ModelIssues) P(AnalysisLabels.Fields(issue));
         }
+        var active = setup.Rules.Active.ToDictionary(s => s.Id);
+        var ruleCategories = active.Values.Select(s => s.CategoryId).ToHashSet();
         foreach (var c in setup.Rules.Categories.Where(c => c.Enabled &&
-            ((selection.Signatures && setup.Rules.Active.Any(s => s.CategoryId == c.Id)) ||
+            ((selection.Signatures && ruleCategories.Contains(c.Id)) ||
              (selection.Ml && setup.Models.Any(m => m.CategoryId == c.Id)))))
-            P($"{c.Name} ({c.Id}) · {c.Description} · {c.Source} · {c.Updated:dd.MM.yyyy}");
+            P($"{c} ({c.Id}), {c.Description}, {c.Source}, {c.Updated:dd.MM.yyyy}");
         P("Сводные результаты", 2);
         P($"Выбрано материалов {total.Total}. С признаками {total.Flagged}. Срабатываний правил по материалам {rules}, вхождений {occurrences}.");
         writer.WriteElement(Grid(["Состояние", "Материалов"], new[] { Coverage.Complete, Coverage.Partial, Coverage.Skipped,
@@ -204,38 +206,39 @@ internal static class AnalysisReport
         if (cats.Count > 0)
         {
             P("В строке категории каждый материал учитывается один раз. Один файл может иметь несколько категорий.");
-            writer.WriteElement(Grid(["Категория", "Охват", "Правила", "ML.NET", "Оба", "Отмечено"], cats.Select(x => Stats(setup.NameOf(x.Key), x.Value))));
+            writer.WriteElement(Grid(["Категория", "Охват", "Правила", "ML.NET", "Оба", "Отмечено"], cats.Select(x => Stats(setup.DisplayNameOf(x.Key), x.Value))));
         }
-        P("Материалы с признаками и неполные проверки", 2);
+        P("Результаты по материалам", 2);
         if (total.Flagged == 0) P("Материалов с зарегистрированными срабатываниями нет.");
         foreach (var item in db.Items(run.Id, token))
         {
-            if (item.PositiveIds.Length == 0 && item.State == Coverage.Complete) continue;
             var f = item.Input.File;
-            P($"№ {f.Id} · {f.Name} · {AnalysisLabels.Outcome(item)}", 3);
+            P($"№ {f.Id}, {f.Name}, {AnalysisLabels.Outcome(item)}", 3);
             var remote = Uri.TryCreate(f.RemotePath, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "ftp" or "https"
                 ? HttpSiteResult.RedactAddress(uri) : f.RemotePath;
-            P($"{f.Protocol} · {f.Address}:{f.Port} · {remote}");
-            P($"Копия · {f.RelativePath} · SHA-256 {f.Hash}");
-            if (item.Integrity.Length > 0) P($"Целостность · {item.Integrity}. Подготовка · {item.Preparation}.");
+            P($"{f.Protocol}, {f.Address}:{f.Port}, {remote}");
+            P($"Локальная копия {f.RelativePath}, SHA-256 {f.Hash}");
+            if (item.Integrity.Length > 0) P($"Целостность ({item.Integrity}). Подготовка ({AnalysisLabels.Fields(item.Preparation)}).");
             else P("Обработка материала не завершена.");
-            P($"Сигнатуры · {AnalysisLabels.Status(item.Signatures.State)} {item.Signatures.Note}  " +
-              $"ML.NET · {AnalysisLabels.Status(item.Ml.State)} {item.Ml.Note}");
+            P($"Сигнатуры ({AnalysisLabels.Status(item.Signatures.State)}) {item.Signatures.Note}  " +
+              $"ML.NET ({AnalysisLabels.Status(item.Ml.State)}) {item.Ml.Note}");
             foreach (var a in item.Signatures.Results.Where(x => x.Positive))
             foreach (var e in a.Evidence)
-                P($"{setup.NameOf(a.CategoryId)} · {e.RuleId} (ред. {e.Revision}) · вхождений {e.Count}" +
-                    (e.Offset < 0 ? " · совпадение SHA-256" : $" · первое с позиции {e.Offset}, длина {e.Length} · «{e.Fragment}»"));
+                P($"{setup.DisplayNameOf(a.CategoryId)}, {e.RuleId} (ред. {e.Revision}), " +
+                    (active.TryGetValue(e.RuleId, out var rule) ? $"основание «{rule.Source}», " : "") +
+                    $"вхождений {e.Count}" +
+                    (e.Offset < 0 ? ", совпадение SHA-256" : $", первое с позиции {e.Offset}, длина {e.Length}, «{e.Fragment}»"));
             foreach (var a in item.Ml.Results)
-                P($"{setup.NameOf(a.CategoryId)} · {a.Model} · {a.ScoreType} {a.Score:G8} · порог {a.Threshold:G8} · " +
+                P($"{setup.DisplayNameOf(a.CategoryId)}, {AnalysisLabels.Fields(a.Model)}, {a.ScoreType} {a.Score:G8}, порог {a.Threshold:G8}, " +
                     (a.Positive ? "порог достигнут" : "ниже порога"));
             if (item.Diverges) P("Наборы отмеченных категорий у двух методов различаются.");
             foreach (string id in item.PositiveIds.Where(item.Agrees))
-                P($"Оба метода отметили категорию «{setup.NameOf(id)}».");
+                P($"Оба метода отметили категорию «{setup.DisplayNameOf(id)}».");
             foreach (string id in item.PositiveIds)
             {
                 var review = item.Reviews.FirstOrDefault(x => x.CategoryId == id);
-                P($"Решение специалиста · {setup.NameOf(id)} · {AnalysisLabels.Verdict(review?.Verdict ?? Review.Pending)}" +
-                    (review == null ? "" : $" · {review.Time.ToLocalTime():dd.MM.yyyy HH:mm zzz} · {review.Comment}"));
+                P($"Решение специалиста по категории «{setup.DisplayNameOf(id)}», {AnalysisLabels.Verdict(review?.Verdict ?? Review.Pending)}" +
+                    (review == null ? "" : $", {review.Time.ToLocalTime():dd.MM.yyyy HH:mm zzz}. {review.Comment}"));
             }
         }
         P("Ограничения и заключение", 2);

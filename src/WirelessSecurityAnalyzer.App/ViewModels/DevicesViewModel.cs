@@ -51,7 +51,7 @@ public sealed partial class DevicesViewModel : ViewModelBase
 
     public ObservableCollection<LocalNetworkInfo> Networks { get; } = [];
     public ObservableCollection<DeviceRowViewModel> Devices { get; } = [];
-    public IReadOnlyList<string> StateFilters { get; } = ["Все", "Online · В сети", "Unknown · Неизвестно", "Offline · Недоступно"];
+    public IReadOnlyList<string> StateFilters { get; } = ["Все", "Online (в сети)", "Unknown (неизвестно)", "Offline (недоступно)"];
     public IReadOnlyList<string> SortOptions { get; } = ["IP ↑", "Ping ↑", "Последний раз ↓"];
     public IReadOnlyList<int> Intervals { get; } = [1, 5, 10, 30, 60, 120];
     public int KnownCount => _rows.Count;
@@ -67,7 +67,7 @@ public sealed partial class DevicesViewModel : ViewModelBase
     public string EmptyText => KnownCount > 0 ? "Нет устройств, соответствующих фильтрам." :
         IsBusy ? "Поиск устройств…" : HasDiscoveryResults ? "Поиск завершён. Устройства не найдены." : "Выберите интерфейс и нажмите «Сканировать».";
     public string NetworkSummary => SelectedNetwork is null ? "Выберите активный интерфейс Ethernet или Wi-Fi." :
-        $"IPv4: {LocalIpText} · подсеть: {SubnetText} · шлюз: {GatewayText}";
+        $"IPv4: {LocalIpText}, подсеть: {SubnetText}, шлюз: {GatewayText}";
     public string ReadinessText => _audit?.Current.IsRunning == true ? "Выполняется аудит. Остановите его перед новым поиском устройств." :
         _session is { IsConnecting: true } or { IsObtainingAddress: true } ? "Дождитесь завершения подключения Wi-Fi или отмените подключение." :
         IsLoading ? "Определяем сетевые интерфейсы…" : SelectedNetwork is null ? "Подключите сетевой интерфейс и обновите список." :
@@ -312,14 +312,14 @@ public sealed partial class DevicesViewModel : ViewModelBase
                 DeviceDiscoveryStage.HostnameResolution => "Определение имён", DeviceDiscoveryStage.Cancelled => "Остановлено, частичный результат",
                 DeviceDiscoveryStage.Error => "Ошибка, частичный результат", _ => "Сканирование завершено"
             };
-            ProgressText = $"{stage}: {p.Probed:N0} / {p.Total:N0} ({ProgressPercent:F2}%) · найдено: {p.Found} · активных проверок: {p.Active} · время: {(int)p.Elapsed.TotalHours:00}:{p.Elapsed.Minutes:00}:{p.Elapsed.Seconds:00}";
+            ProgressText = $"{stage}: {p.Probed:N0} / {p.Total:N0} ({ProgressPercent:F2}%), найдено: {p.Found}, активных проверок: {p.Active}, время: {(int)p.Elapsed.TotalHours:00}:{p.Elapsed.Minutes:00}:{p.Elapsed.Seconds:00}";
         }
         StatusText = HasError ? KnownCount > 0 ? "Поиск завершился с ошибкой. Найденные устройства сохранены." : "Поиск завершился с ошибкой." :
             _snapshot.Progress is { Stage: DeviceDiscoveryStage.Cancelled } partial ?
                 $"Сканирование остановлено. Проверено: {partial.Probed:N0} из {partial.Total:N0}. Найдено: {partial.Found}. Результаты сохранены; непроверенные адреса не считаются Offline." : IsBusy ? "Обнаружение устройств локальной сети…" :
-            IsResolvingIdentities ? $"Найдено устройств: {KnownCount} · имена и производители определяются асинхронно…" :
+            IsResolvingIdentities ? $"Найдено устройств: {KnownCount}, имена и производители определяются асинхронно…" :
             _namesStopped ? NamesStoppedMessage :
-            IsMonitoring ? "● Мониторинг активен · следующий цикл после завершения интервала" :
+            IsMonitoring ? "Мониторинг активен. Следующий цикл начнётся после завершения интервала." :
             _snapshot.LastCompletedAt is null ? "Нажмите «Сканировать», чтобы обнаружить устройства локальной сети." :
             _rows.All(r => r.Device.IsLocalMachine) ? "Другие активные устройства не обнаружены. Возможны изоляция клиентов или фильтрация ответов." : "Поиск устройств завершён.";
     }

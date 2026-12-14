@@ -1,58 +1,103 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:WirelessSecurityAnalyzer.App.ViewModels"
         x:Class="WirelessSecurityAnalyzer.App.Views.SignatureEditor" x:DataType="vm:SignatureEditorViewModel"
-        Title="База сигнатур" Width="870" Height="630" MinWidth="720" MinHeight="480" WindowStartupLocation="CenterOwner">
+        Title="База сигнатур" Width="1060" Height="640" MinWidth="900" MinHeight="480" WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="ListBoxItem">
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="Padding" Value="9,5" />
+    </Style>
+    <Style Selector="ListBox">
+      <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="AutoScrollToSelectedItem" Value="False" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+      <Setter Property="ScrollViewer.AllowAutoHide" Value="False" />
+    </Style>
+    <Style Selector="TextBlock.line">
+      <Setter Property="TextWrapping" Value="NoWrap" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+    </Style>
+    <Style Selector="Button.remove"><Setter Property="Foreground" Value="{DynamicResource ErrorBrush}" /></Style>
+  </Window.Styles>
   <Grid RowDefinitions="Auto,*,Auto" RowSpacing="10" Margin="14">
-    <Grid ColumnDefinitions="240,*,Auto" ColumnSpacing="10">
-      <ComboBox ItemsSource="{Binding Tabs}" SelectedIndex="{Binding Tab,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+      <TextBlock Classes="title" Text="База сигнатур" />
       <TextBlock Grid.Column="1" Text="{Binding Revision}" VerticalAlignment="Center" />
-      <Button Grid.Column="2" Content="Добавить" Command="{Binding AddCommand}" />
     </Grid>
-    <Grid Grid.Row="1" ColumnDefinitions="*,1.65*" ColumnSpacing="12">
-      <Grid RowDefinitions="Auto,*" RowSpacing="8">
-        <TextBox Text="{Binding Search,Mode=TwoWay}" PlaceholderText="Поиск по тексту, ID или источнику" />
-        <ListBox Grid.Row="1" ItemsSource="{Binding Entries}" SelectedItem="{Binding Current,Mode=TwoWay}">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:SignatureEditorViewModel+Entry">
-              <StackPanel Spacing="4">
-                <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" MaxWidth="260" />
-                <TextBlock Text="{Binding Id}" Classes="subtitle" FontSize="11" />
-              </StackPanel>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
+    <Grid Grid.Row="1" ColumnDefinitions="1*,2.1*" ColumnSpacing="12" IsEnabled="{Binding !Busy}">
+      <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+          <TextBlock Classes="section line" VerticalAlignment="Center" Text="{Binding GroupCount}" />
+          <Button Grid.Column="1" Content="Добавить" Click="AddCategory" ToolTip.Tip="Новая категория" />
+        </Grid>
+        <TextBox Grid.Row="1" Text="{Binding CategoryFilter,Mode=TwoWay,Delay=140,UpdateSourceTrigger=PropertyChanged}"
+                 PlaceholderText="Название или ID категории" />
+        <Grid Grid.Row="2">
+          <ListBox x:Name="GroupList" ItemsSource="{Binding Groups}" SelectedItem="{Binding Group,Mode=TwoWay}">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:SignatureGroup">
+                <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto" RowSpacing="3" ColumnSpacing="8">
+                  <TextBlock Classes="section line" Grid.ColumnSpan="2" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+                  <TextBlock Grid.Row="1" Classes="subtitle line" FontSize="12" Text="{Binding State}" />
+                  <TextBlock Grid.Row="1" Grid.Column="1" Classes="subtitle line" FontSize="12" Text="{Binding Count}" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Classes="subtitle" Text="{Binding EmptyGroups}" IsHitTestVisible="False"
+                     Margin="8" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Grid>
+        <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="6" IsEnabled="{Binding HasGroup}">
+          <Button Content="Изменить категорию" Click="EditCategory" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+          <Button Grid.Column="1" Content="Удалить" Classes="remove" ToolTip.Tip="Удалить категорию" Click="DeleteCategory" />
+        </Grid>
       </Grid>
-      <Border Grid.Column="1" Classes="card">
-        <ScrollViewer>
-          <StackPanel Spacing="6" Margin="0,0,10,0">
-            <TextBlock Text="Постоянный идентификатор" Classes="section" />
-            <TextBox Text="{Binding Id,Mode=TwoWay}" IsEnabled="{Binding New}" MaxLength="80" />
-            <TextBox IsVisible="{Binding !RuleMode}" PlaceholderText="Название категории" Text="{Binding Title,Mode=TwoWay}" MaxLength="100" />
-            <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding RuleMode}">
-              <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category,Mode=TwoWay}" HorizontalAlignment="Stretch" />
-              <ComboBox Grid.Column="1" ItemsSource="{Binding Types}" SelectedIndex="{Binding Kind,Mode=TwoWay}" HorizontalAlignment="Stretch" />
-            </Grid>
-            <TextBlock Classes="subtitle" Text="{Binding Hint}" />
-            <TextBox Text="{Binding Text,Mode=TwoWay}" AcceptsReturn="True" Height="90" MaxLength="4096" TextWrapping="Wrap" />
-            <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding IsCombination}">
-              <TextBlock Text="Минимум разных признаков" VerticalAlignment="Center" />
-              <TextBox Text="{Binding Minimum,Mode=TwoWay}" MinWidth="65" />
-            </StackPanel>
-            <TextBlock Text="Источник или основание" Classes="section" />
-            <TextBox Text="{Binding Source,Mode=TwoWay}" MaxLength="512" />
-            <CheckBox Content="Учитывать регистр" IsVisible="{Binding RuleMode}" IsChecked="{Binding MatchCase,Mode=TwoWay}" />
-            <StackPanel Orientation="Horizontal" Spacing="14">
-              <CheckBox Content="Включено" IsChecked="{Binding Enabled,Mode=TwoWay}" />
-              <CheckBox Content="Демонстрационный пример" IsChecked="{Binding Demo,Mode=TwoWay}" />
-            </StackPanel>
+      <TextBlock Grid.Column="1" Classes="subtitle" HorizontalAlignment="Center" VerticalAlignment="Center"
+                 IsVisible="{Binding !HasGroup}" Text="Выберите категорию, чтобы увидеть её правила." />
+      <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="8" IsVisible="{Binding HasGroup}">
+        <Border Classes="card">
+          <StackPanel Spacing="4">
+            <TextBlock Classes="title line" Text="{Binding Group.Name}" ToolTip.Tip="{Binding Group.Name}" />
+            <TextBlock Classes="line" Text="{Binding Group.Value.Description}" ToolTip.Tip="{Binding Group.Value.Description}" />
+            <TextBlock Classes="subtitle line" Text="{Binding Group.Details}" ToolTip.Tip="{Binding Group.Details}" />
           </StackPanel>
-        </ScrollViewer>
-      </Border>
+        </Border>
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock Classes="section" Text="{Binding RuleCount}" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Content="Добавить правило" Classes="primary" Click="AddRule" />
+        </Grid>
+        <TextBox Grid.Row="2" Text="{Binding RuleFilter,Mode=TwoWay,Delay=140,UpdateSourceTrigger=PropertyChanged}"
+                 PlaceholderText="Поиск в этой категории по тексту, ID или источнику правила" />
+        <Grid Grid.Row="3">
+          <ListBox x:Name="RuleList" ItemsSource="{Binding Rules}" SelectedItem="{Binding Rule,Mode=TwoWay}">
+            <ListBox.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:RuleEntry">
+                <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" RowSpacing="3" ColumnSpacing="18">
+                  <TextBlock Text="{Binding Title}" Classes="section line" ToolTip.Tip="{Binding Title}" />
+                  <TextBlock Grid.Column="1" Text="{Binding Type}" Foreground="{DynamicResource AccentBrush}" />
+                  <TextBlock Grid.Column="2" Text="{Binding State}" />
+                  <TextBlock Grid.Row="1" Grid.ColumnSpan="3" Classes="subtitle line" FontSize="12" Text="{Binding Details}" ToolTip.Tip="{Binding Details}" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBlock Classes="subtitle" Text="{Binding EmptyRules}" IsHitTestVisible="False"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Grid>
+        <Grid Grid.Row="4" ColumnDefinitions="Auto,Auto,*,Auto" ColumnSpacing="8" IsEnabled="{Binding HasRule}">
+          <Button Content="Изменить правило" Click="EditRule" />
+          <Button Grid.Column="1" Content="{Binding ToggleLabel}" Click="ToggleRule" />
+          <Button Grid.Column="3" Content="Удалить правило" Click="DeleteRule" Classes="remove" />
+        </Grid>
+      </Grid>
     </Grid>
-    <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+    <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="10">
       <TextBlock Text="{Binding Notice}" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" VerticalAlignment="Center" />
-      <Button Grid.Column="1" Content="Сохранить" Classes="primary" Command="{Binding SaveCommand}" />
-      <Button Grid.Column="2" Content="Закрыть" Click="CloseClick" />
+      <Button Grid.Column="1" Content="Закрыть" Click="CloseClick" IsCancel="True" IsEnabled="{Binding !Busy}" />
     </Grid>
   </Grid>
 </Window>

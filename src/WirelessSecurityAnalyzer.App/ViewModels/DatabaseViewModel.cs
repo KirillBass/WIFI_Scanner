@@ -342,7 +342,7 @@ public sealed partial class DatabaseViewModel : ViewModelBase, IDisposable
         HasPrevious = page.Page > 0;
         HasNext = start + Rows.Count < page.Matches;
         Summary = (Rows.Count == 0 ? "Показано 0" : $"Показано {start + 1:N0}–{start + Rows.Count:N0}") +
-            (page.Total == page.Matches ? "" : $" · найдено {page.Matches:N0}") + $" · всего {page.Total:N0}";
+            (page.Total == page.Matches ? "" : $", найдено {page.Matches:N0}") + $", всего {page.Total:N0}";
         LastUpdate = $"Обновлено {DateTime.Now:HH:mm:ss}";
         EmptyText = page.Total == 0 ? "В таблице пока нет записей." : page.Matches == 0 ? "По вашему запросу ничего не найдено." : "";
         Status = AutoRefresh ? "Данные актуальны" : "Автообновление выключено";

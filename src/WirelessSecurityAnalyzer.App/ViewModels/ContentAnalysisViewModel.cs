@@ -1,5 +1,4 @@
 using System.Collections.ObjectModel;
-using System.Text;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -14,10 +13,10 @@ public sealed partial class ContentRow(MaterialSummary value, bool marked, Actio
     public MaterialSummary Value { get; } = value;
     public string Name => Value.Name;
     public string Source => Value.Source == "HTTP" ? "WEB" : Value.Source;
-    public string Signatures => CanMark ? Value.NeedsSign ? "Нет результата" : "Проверено" : Value.Signatures;
-    public string Ml => CanMark ? Value.NeedsMl ? "Нет результата" : "Проверено" : Value.Ml;
-    public string Categories => Value.Categories;
-    public string Status => Value.Status;
+    public string Signatures => CanMark ? Value.NeedsSign ? "Нет результата" : "Проверено" : AnalysisLabels.Fields(Value.Signatures);
+    public string Ml => CanMark ? Value.NeedsMl ? "Нет результата" : "Проверено" : AnalysisLabels.Fields(Value.Ml);
+    public string Categories => AnalysisLabels.Caption(Value.Categories);
+    public string Status => AnalysisLabels.Fields(Value.Status);
     public bool CanMark => Value.ItemId == 0;
     [ObservableProperty] private bool _chosen = marked;
     partial void OnChosenChanged(bool value) => changed(this);
@@ -28,77 +27,78 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
     private readonly IContentAnalysis _analysis;
     private readonly IInvestigationDatabase _watch;
     private readonly IResourceAcquisitionService _archives;
-    private readonly IInvestigationReader _reader;
     private readonly IUserFolderService _folders;
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly HashSet<long> _marked = [];
     private readonly CancellationTokenSource _stop = new();
     private CancellationTokenSource? _work, _load;
     private DatabaseQuery _probe = new(DatabaseTable.Materials);
-    private Task _worker = Task.CompletedTask;
+    private Task _worker = Task.CompletedTask, _reviewWrite = Task.CompletedTask;
     private Workspace? _data;
     private AnalysisSetup? _setup;
-    private ItemResult? _detail;
+    private bool _batch;
     private string? _suggested;
     private bool _active, _updating, _queued, _reloadMethods, _disposed;
     private long _run;
-    private int _selection;
+
     public ISignatureLibrary Library { get; }
     public AnalysisSetup? Setup => _setup;
     public ObservableCollection<DatabaseLocation> Locations { get; } = [];
     public ObservableCollection<ContentRow> Rows { get; } = [];
     public ObservableCollection<RunChoice> History { get; } = [];
-    public string[] Areas { get; } = Enum.GetValues<Scope>().Select(AnalysisLabels.ScopeName).ToArray();
-    public string[] Sorts { get; } = ["Материал", "Источник", "Сигнатуры", "ML.NET", "Категории", "Состояние"];
-    public string[] Decisions { get; } = Enum.GetValues<Review>().Select(AnalysisLabels.Verdict).ToArray();
-
     [ObservableProperty] private DatabaseLocation? _location;
     [ObservableProperty] private RunChoice? _historyItem;
     [ObservableProperty] private ContentRow? _selected;
     [ObservableProperty] private string _search = "", _methodStatus = "Проверка методов…", _message = "";
     [ObservableProperty] private string _webTitle = "WEB", _smbTitle = "SMB", _ftpTitle = "FTP", _info = "";
     [ObservableProperty] private bool _web = true, _smb = true, _ftp = true, _sign = true, _ml = true;
-    [ObservableProperty] private int _area, _sort, _total, _processed, _flagged, _errors;
-    [ObservableProperty] private bool _descending, _running, _saving, _busy, _ready;
-    [ObservableProperty] private string _detailText = "", _detailsTitle = "Подробности", _decisionTime = "", _comment = "";
-    [ObservableProperty] private Category[] _categories = [];
-    [ObservableProperty] private Category? _category;
-    [ObservableProperty] private int _verdict;
+    [ObservableProperty] private int _total, _processed, _flagged, _errors;
+    [ObservableProperty] private bool _running, _saving, _busy, _ready;
     [ObservableProperty] private bool _customDestination;
     public bool CanChange => !Running && !Saving;
     public bool Choosing => _run == 0;
     public bool CanConfigure => CanChange && Choosing;
+    public bool CanFilter => CanConfigure && Ready && Location != null;
+    public bool CanSelect => CanFilter && Rows.Count != 0;
+    public bool? AllVisible => Rows.Count == 0 || !Rows.Any(x => x.Chosen) ? false :
+        Rows.All(x => x.Chosen) ? true : null;
+    public bool? AllSources => Web && Smb && Ftp ? true : !Web && !Smb && !Ftp ? false : null;
+    public string SourcesTitle => AllSources switch
+    {
+        true => "Все источники",
+        false => "Выберите источники",
+        _ => string.Join(", ", new[] { "HTTP", "SMB", "FTP" }.Where(SelectedSource)
+            .Select(x => x == "HTTP" ? "WEB" : x))
+    };
     public string RunOptions
     {
         get
         {
             if (_data?.Parameters is not { } p || _data.Snapshot is not { } setup) return "";
-            var parts = new List<string> { string.Join(" / ", p.Sources), AnalysisLabels.ScopeName(p.Scope) };
-            if (p.Signatures) parts.Add($"Сигнатуры, ред. {setup.Rules.Revision}");
+            var parts = new List<string> { string.Join(" / ", p.Sources), p.Scope == Scope.Marked ?
+                "отмеченные материалы" : AnalysisLabels.ScopeName(p.Scope) };
+            if (p.Signatures) parts.Add($"сигнатуры (ред. {setup.Rules.Revision})");
             if (p.Ml) parts.Add("ML.NET " + string.Join(", ", setup.Models.Select(x => x.Version).Distinct()));
-            return string.Join("   ·   ", parts);
+            return string.Join(", ", parts);
         }
     }
     public string HeaderInfo => Choosing ? MethodStatus : (Running ? "Идёт анализ" : "Сохранённый запуск") +
         (_data?.Parameters is { } p && _data.Snapshot is { } s &&
         (p.Ml && s.Models.Any(m => m.Demo) || p.Signatures && s.Rules.Active.Any(r => r.Demo))
-        ? " · демонстрационные методы" : "");
-    public bool CanStart => CanConfigure && Ready && Total > 0 && (Sign || Ml) && _setup != null &&
+        ? ", демонстрационные методы" : "");
+    public bool CanStart => CanFilter && !_reloadMethods && Total > 0 && (Sign || Ml) && _setup != null &&
         (!Sign || _setup.CanSign) && (!Ml || _setup.CanPredict);
     public bool CanSave => CanChange && Ready && !Choosing && _data?.State is not (null or RunState.Running);
-    public bool CanReview => CanSave && Category != null && _detail != null;
-    public string Direction => Descending ? "↓" : "↑";
     public string Empty => Rows.Count != 0 ? "" : Busy ? "Чтение исследования…" : Location == null
         ? "Выберите папку исследования." : "Нет материалов для отображения.";
     public double Percent => Total > 0 ? 100.0 * Processed / Total : 0;
 
     public ContentAnalysisViewModel(IContentAnalysis analysis, IInvestigationDatabase watch, IResourceAcquisitionService archives,
-        IInvestigationReader reader, ISignatureLibrary library, IUserFolderService folders)
+        ISignatureLibrary library, IUserFolderService folders)
     {
         _analysis = analysis;
         _watch = watch;
         _archives = archives;
-        _reader = reader;
         Library = library;
         _folders = folders;
         _timer.Tick += Tick;
@@ -108,7 +108,8 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
     private void Notify()
     {
         foreach (var name in new[] { nameof(RunOptions), nameof(HeaderInfo), nameof(CanChange), nameof(Choosing), nameof(CanConfigure), nameof(CanStart),
-            nameof(CanSave), nameof(CanReview), nameof(Empty), nameof(Direction), nameof(Percent) })
+            nameof(CanSave), nameof(CanFilter), nameof(CanSelect), nameof(AllVisible), nameof(AllSources),
+            nameof(SourcesTitle), nameof(Empty), nameof(Percent) })
             OnPropertyChanged(name);
     }
 
@@ -143,6 +144,7 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
     [RelayCommand] public void Refresh()
     {
         _reloadMethods = true;
+        OnPropertyChanged(nameof(CanStart));
         Queue();
     }
     private void Queue(bool check = false)
@@ -173,10 +175,10 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
                     {
                         _setup = await Task.Run(_analysis.Inspect, ct);
                         ct.ThrowIfCancellationRequested();
-                        MethodStatus = $"Правила · {_setup.Rules.Active.Count()} (ред. {_setup.Rules.Revision})" +
-                            (_setup.Rules.Active.Any(x => x.Demo) ? " · демо" : "") +
-                            $"     ML.NET · {_setup.Models.Length}" + (_setup.Models.Any(x => x.Demo) ? " · тестовые модели" : "") +
-                            (_setup.ModelIssues.Length > 0 ? " · неполный набор" : "");
+                        MethodStatus = $"Активных правил {_setup.Rules.Active.Count()} (ред. {_setup.Rules.Revision}" +
+                            (_setup.Rules.Active.Any(x => x.Demo) ? ", есть демо)" : ")") +
+                            $"     Моделей ML.NET {_setup.Models.Length}" + (_setup.Models.Any(x => x.Demo) ? " (есть учебные)" : "") +
+                            (_setup.ModelIssues.Length > 0 ? ", неполный набор" : "");
                         _reloadMethods = false;
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
@@ -270,7 +272,6 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
     }
     private void Clear()
     {
-        _selection++;
         _data = null;
         Ready = false;
         Selected = null;
@@ -298,70 +299,90 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
         Queue();
     }
     [RelayCommand] private void Materials() => HistoryItem = History.FirstOrDefault();
-    partial void OnWebChanged(bool value) => Render();
-    partial void OnSmbChanged(bool value) => Render();
-    partial void OnFtpChanged(bool value) => Render();
-    partial void OnAreaChanged(int value) => Render();
-    partial void OnSignChanged(bool value) => Render();
-    partial void OnMlChanged(bool value) => Render();
-    partial void OnSortChanged(int value) => Render();
+    partial void OnWebChanged(bool value) { if (!_batch) Render(); }
+    partial void OnSmbChanged(bool value) { if (!_batch) Render(); }
+    partial void OnFtpChanged(bool value) { if (!_batch) Render(); }
+    partial void OnSignChanged(bool value) => UpdateSelection();
+    partial void OnMlChanged(bool value) => UpdateSelection();
     partial void OnSearchChanged(string value) => Render();
-    [RelayCommand] private void Reverse() { Descending = !Descending; Render(); }
+
+    [RelayCommand] private void ToggleSources()
+    {
+        if (!CanFilter) return;
+        _batch = true;
+        try { Web = Smb = Ftp = AllSources != true; }
+        finally { _batch = false; }
+        Render();
+    }
+
+    [RelayCommand] private void ToggleVisible()
+    {
+        if (!CanSelect) return;
+        bool select = AllVisible != true;
+        _batch = true;
+        try { foreach (var row in Rows) row.Chosen = select; }
+        finally { _batch = false; }
+        UpdateSelection();
+    }
+
     private bool SelectedSource(string source) => source switch
     {
         "HTTP" => Web, "SMB" => Smb, "FTP" => Ftp, _ => false
     };
-    private bool Include(MaterialSummary m) => SelectedSource(m.Source) &&
-        (Area != (int)Scope.New || Sign && m.NeedsSign || Ml && m.NeedsMl);
-    private bool InScope(MaterialSummary m) => Area != (int)Scope.Marked || _marked.Contains(m.ResourceId);
+    // Search only affects the visible rows. Source filters also constrain the frozen input.
+    private IEnumerable<MaterialSummary> MarkedFiles() =>
+        _data!.Files.Where(x => SelectedSource(x.Source) && _marked.Contains(x.ResourceId));
 
     private void Mark(ContentRow row)
     {
-        if (!CanConfigure) return;
+        if (!CanFilter || !row.CanMark) return;
         if (row.Chosen) _marked.Add(row.Value.ResourceId);
         else _marked.Remove(row.Value.ResourceId);
-        if (Area != (int)Scope.Marked) Area = (int)Scope.Marked;
-        else
-        {
-            Total = _data?.Files.Count(x => Include(x) && InScope(x)) ?? 0;
-            Info = $"Отмечено {Total}. Выбор сохраняется при поиске.";
-            Notify();
-        }
+        if (!_batch) UpdateSelection();
     }
+
+    private void UpdateSelection()
+    {
+        if (!Choosing || !Ready || Running || _data == null) return;
+        Total = MarkedFiles().Count();
+        int hidden = Total - Rows.Count(x => x.Chosen);
+        var hint = AllSources == false ? "Выберите хотя бы один источник." :
+            !Sign && !Ml ? "Выберите метод." :
+            Sign && _setup?.CanSign != true ? "Включите правила или снимите флажок сигнатур." :
+            Ml && _setup?.CanPredict != true ? "Подготовьте модели или снимите флажок ML.NET." :
+            Total == 0 ? "Отметьте материалы для анализа." : "";
+        Info = $"Показано {Rows.Count}. Выбрано для запуска {Total}" +
+            (hidden > 0 ? $", из них скрыто поиском {hidden}" : "") + ". " + hint;
+        Notify();
+    }
+
     private void Render()
     {
         if (_data == null || _updating) return;
-        var rows = Choosing ? _data.Files.Where(Include).ToArray() : _data.Results;
-        if (!Running)
+        var rows = Choosing ? _data.Files.Where(x => SelectedSource(x.Source)).ToArray() : _data.Results;
+        if (!Running && !Choosing)
         {
-            Total = Choosing ? rows.Count(InScope) : rows.Length;
+            Total = rows.Length;
             Processed = rows.Count(x => x.State is not (Coverage.Pending or Coverage.Cancelled));
             Errors = rows.Count(x => x.State == Coverage.Error);
             Flagged = rows.Count(x => x.Flagged);
         }
-        string Field(MaterialSummary x) => Sort switch
-        { 1 => x.Source, 2 when Choosing => x.NeedsSign.ToString(), 3 when Choosing => x.NeedsMl.ToString(),
-          2 => x.Signatures, 3 => x.Ml, 4 => x.Categories, 5 => x.Status, _ => x.Name };
-        var order = rows.Where(x => string.IsNullOrWhiteSpace(Search) ||
-            $"{x.Name} {(x.Source == "HTTP" ? "WEB HTTP" : x.Source)} {x.Categories} {x.Status} {x.Signatures} {x.Ml}".Contains(Search.Trim(), StringComparison.OrdinalIgnoreCase));
-        var sorted = Descending ? order.OrderByDescending(Field, StringComparer.CurrentCultureIgnoreCase)
-            : order.OrderBy(Field, StringComparer.CurrentCultureIgnoreCase);
         var known = Rows.ToDictionary(r => r.Value);
-        var target = sorted.Select(x => known.GetValueOrDefault(x) ??
-            new ContentRow(x, Choosing && _marked.Contains(x.ResourceId), Mark)).ToArray();
+        var search = Search.Trim();
+        var target = rows.OrderBy(x => x.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(x => x.ResourceId)
+            .Select(x => known.GetValueOrDefault(x) ?? new ContentRow(x, Choosing && _marked.Contains(x.ResourceId), Mark))
+            .Where(x => search.Length == 0 ||
+                $"{x.Name} {x.Source} {x.Value.Source} {x.Categories} {x.Status} {x.Signatures} {x.Ml}"
+                    .Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
         long? keep = Selected?.Value.ResourceId;
         SynchronizeRows(Rows, target);
         Selected = Rows.FirstOrDefault(x => x.Value.ResourceId == keep) ?? Rows.FirstOrDefault();
         if (!Running && Ready)
         {
-            Info = !Choosing ? $"{AnalysisLabels.State(_data.State ?? RunState.Interrupted)} · строк {Rows.Count} · " +
-                    $"неполных {rows.Count(x => x.State == Coverage.Partial)}, пропущено {rows.Count(x => x.State == Coverage.Skipped)}, " +
-                    $"не завершено {rows.Count(x => x.State is Coverage.Pending or Coverage.Cancelled)}" :
-                !Sign && !Ml ? "Выберите метод." :
-                Sign && _setup?.CanSign != true ? "Включите правила или снимите флажок сигнатур." :
-                Ml && _setup?.CanPredict != true ? "Подготовьте модели или снимите флажок ML.NET." :
-                Area == (int)Scope.Marked ? $"Отмечено {Total}. Выбор сохраняется при поиске." :
-                $"Показано {Rows.Count}. Поиск меняет только видимые строки. Для выбора используйте флажки.";
+            if (Choosing) { UpdateSelection(); return; }
+            Info = $"{AnalysisLabels.State(_data.State ?? RunState.Interrupted)}, показано {Rows.Count} из {Total}, " +
+                $"неполных {rows.Count(x => x.State == Coverage.Partial)}, пропущено {rows.Count(x => x.State == Coverage.Skipped)}, " +
+                $"не завершено {rows.Count(x => x.State is Coverage.Pending or Coverage.Cancelled)}.";
         }
         Notify();
     }
@@ -370,11 +391,9 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
     {
         if (!CanStart || _data == null || Location == null) return;
         var sources = new[] { "HTTP", "SMB", "FTP" }.Where(SelectedSource).ToArray();
-        var choice = new Selection(Location.Directory, sources, (Scope)Area, [.. _marked],
-            Sign, Ml, _setup!.RuleVersion, _setup.ModelVersion)
-        {
-            FixedIds = _data.Files.Where(x => Include(x) && InScope(x)).Select(x => x.ResourceId).ToArray()
-        };
+        var ids = MarkedFiles().Select(x => x.ResourceId).ToArray();
+        var choice = new Selection(Location.Directory, sources, Scope.Marked, ids,
+            Sign, Ml, _setup!.RuleVersion, _setup.ModelVersion) { FixedIds = ids };
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
         _work = cts;
         Running = true;
@@ -387,7 +406,7 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
             {
                 if (_work != cts) return;
                 Total = p.Total; Processed = p.Processed; Flagged = p.Flagged; Errors = p.Errors;
-                Info = $"Запуск № {p.Run} · обработано {Processed} из {Total}";
+                Info = $"Запуск № {p.Run}, обработано {Processed} из {Total}";
                 if (_run != p.Run) { _run = p.Run; Queue(); }
                 Notify();
             });
@@ -407,93 +426,35 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
 
     [RelayCommand] private void Stop() => _work?.Cancel();
 
-    partial void OnSelectedChanged(ContentRow? value)
+    public async Task<ReviewViewModel?> OpenReviewAsync(ContentRow row)
     {
-        _detail = null;
-        Categories = [];
-        Category = null;
-        DetailsTitle = value?.Name ?? "Подробности";
-        DetailText = value == null ? "" : Choosing ? $"{value.Source} · {value.Status}\n" +
-            $"Сигнатуры · {(value.Value.NeedsSign ? "требуется проверка" : "проверено")}\n" +
-            $"ML.NET · {(value.Value.NeedsMl ? "требуется проверка" : "проверено")}" : "";
-        Notify();
-        _ = LoadDetail(++_selection);
-    }
-
-    private async Task LoadDetail(int request)
-    {
-        if (_run == 0 || Location == null || Selected == null || Selected.Value.ItemId == 0 || _data?.Snapshot == null) return;
-        long run = _run, item = Selected.Value.ItemId;
-        string folder = Location.Directory;
-        var setup = _data.Snapshot;
+        if (!CanSave || !row.Value.Flagged || !Rows.Contains(row) ||
+            _data?.Snapshot is not { } setup || Location == null) return null;
+        var folder = Location.Directory;
+        var study = _data.InvestigationId;
+        long run = _run, item = row.Value.ItemId;
         try
         {
             var detail = await Task.Run(() => _analysis.Details(folder, run, item), _stop.Token);
-            if (request != _selection || _disposed) return;
-            _detail = detail;
-            var f = detail.Input.File;
-            var lines = new StringBuilder().AppendLine($"{f.Protocol} · {f.Address}:{f.Port}").AppendLine(f.RemotePath)
-                .AppendLine(f.RelativePath).AppendLine($"SHA-256 · {f.Hash}").AppendLine($"{detail.Integrity} · {detail.Preparation}");
-            foreach (var (name, method) in new[] { ("Сигнатуры", detail.Signatures), ("ML.NET", detail.Ml) })
+            if (_disposed || !CanSave || run != _run || folder != Location?.Directory || study != _data?.InvestigationId)
+                return null;
+            var ids = detail.PositiveIds.ToHashSet();
+            var categories = setup.Rules.Categories.Where(c => ids.Contains(c.Id)).ToArray();
+            if (categories.Length == 0) return null;
+            return new(categories, detail.Reviews, async decision =>
             {
-                lines.AppendLine().AppendLine($"{name} · {AnalysisLabels.Status(method.State)} {method.Note}");
-                foreach (var a in method.Results)
+                Saving = true;
+                Notify();
+                try
                 {
-                    lines.Append($"{setup.NameOf(a.CategoryId)} · {(a.Positive ? "есть признаки" : "не выявлено")}");
-                    if (a.Score != null) lines.Append($" · P (вероятность) {a.Score:0.000} / порог {a.Threshold:0.000} · {a.Model}");
-                    lines.AppendLine();
-                    foreach (var e in a.Evidence)
-                        lines.AppendLine($"{e.RuleId} · ред. {e.Revision} · вхождений {e.Count}" +
-                            (e.Offset < 0 ? " · SHA-256" : $" · позиция {e.Offset}\n«{e.Fragment}»"));
+                    _reviewWrite = Task.Run(() => _analysis.Review(folder, study, run, item, decision));
+                    await _reviewWrite;
+                    Message = "Решение специалиста сохранено.";
                 }
-            }
-            if (detail.Diverges) lines.AppendLine("Методы указали разные категории.");
-            foreach (string id in detail.PositiveIds.Where(detail.Agrees)) lines.AppendLine($"Согласие методов · {setup.NameOf(id)}");
-            DetailText = lines.ToString().Trim();
-            var previous = Category?.Id;
-            Categories = setup.Rules.Categories.Where(c => detail.PositiveIds.Contains(c.Id)).ToArray();
-            Category = Categories.FirstOrDefault(c => c.Id == previous) ?? Categories.FirstOrDefault();
-            ShowDecision();
-            Notify();
+                finally { _reviewWrite = Task.CompletedTask; Saving = false; Notify(); }
+            });
         }
-        catch (Exception ex) { if (request == _selection && !_disposed) DetailText = Explain(ex); }
-    }
-
-    partial void OnCategoryChanged(Category? value) => ShowDecision();
-    private void ShowDecision()
-    {
-        var record = _detail?.Reviews.FirstOrDefault(x => x.CategoryId == Category?.Id);
-        Verdict = (int)(record?.Verdict ?? Review.Pending);
-        Comment = record?.Comment ?? "";
-        DecisionTime = record == null ? "" : $"Сохранено {record.Time.ToLocalTime():dd.MM.yyyy HH:mm:ss}";
-        Notify();
-    }
-
-    [RelayCommand] private async Task Decide()
-    {
-        if (!CanReview) return;
-        var folder = Location!.Directory;
-        var study = _data!.InvestigationId;
-        long run = _run, item = _detail!.ItemId;
-        var decision = new Decision(Category!.Id, (Review)Verdict, Comment.Trim(), DateTimeOffset.UtcNow);
-        Saving = true; Notify();
-        try
-        {
-            await Task.Run(() => _analysis.Review(folder, study, run, item, decision));
-            await LoadDetail(++_selection);
-            Message = "Решение специалиста сохранено.";
-        }
-        catch (Exception ex) { Message = Explain(ex); }
-        finally { Saving = false; Notify(); }
-    }
-
-    [RelayCommand] private void OpenOriginal()
-    {
-        try
-        {
-            if (_detail != null && Location != null) _folders.Open(_reader.OriginalDirectory(Location.Directory, _detail.Input.File));
-        }
-        catch { Message = "Папка оригинала недоступна."; }
+        catch (Exception ex) { if (!_disposed) Message = Explain(ex); return null; }
     }
 
     [RelayCommand] private async Task Export()
@@ -513,7 +474,7 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
             var ct = _stop.Token;
             Message = "Формирование отчёта…";
             var file = await Task.Run(() => _analysis.Export(folder, study, run, destination, ct), ct);
-            Message = $"Отчёт сохранён · {file}";
+            Message = $"Отчёт сохранён в {file}";
         }
         catch (Exception ex) { Message = Explain(ex); }
         finally { Saving = false; Notify(); }
@@ -532,7 +493,7 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
     public Task StopAsync()
     {
         Dispose();
-        return Task.WhenAll(_worker, StartCommand.ExecutionTask ?? Task.CompletedTask,
-            DecideCommand.ExecutionTask ?? Task.CompletedTask, ExportCommand.ExecutionTask ?? Task.CompletedTask);
+        return Task.WhenAll(_worker, _reviewWrite, StartCommand.ExecutionTask ?? Task.CompletedTask,
+            ExportCommand.ExecutionTask ?? Task.CompletedTask);
     }
 }

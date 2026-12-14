@@ -1,0 +1,18 @@
+<Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:WirelessSecurityAnalyzer.App.ViewModels"
+        x:Class="WirelessSecurityAnalyzer.App.Views.ReviewDialog" x:DataType="vm:ReviewViewModel"
+        Title="Решение специалиста" Width="490" Height="390" MinWidth="420" MinHeight="350" WindowStartupLocation="CenterOwner">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto,Auto" Margin="16" RowSpacing="7" IsEnabled="{Binding !Busy}">
+    <TextBlock Text="Категория" Classes="section" />
+    <ComboBox Grid.Row="1" ItemsSource="{Binding Categories}" SelectedItem="{Binding Category,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+    <TextBlock Grid.Row="2" Text="Решение по выбранной категории" Classes="section" />
+    <ComboBox Grid.Row="3" ItemsSource="{Binding Decisions}" SelectedIndex="{Binding Verdict,Mode=TwoWay}" HorizontalAlignment="Stretch" />
+    <TextBlock Grid.Row="4" Text="Комментарий" Classes="section" />
+    <TextBox Grid.Row="5" Text="{Binding Comment,Mode=TwoWay}" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="2000" />
+    <TextBlock Grid.Row="6" Text="{Binding Notice}" Classes="subtitle" />
+    <StackPanel Grid.Row="7" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+      <Button Content="Отмена" Click="CancelClick" IsCancel="True" />
+      <Button Content="Сохранить решение" Classes="primary" Click="SaveClick" />
+    </StackPanel>
+  </Grid>
+</Window>

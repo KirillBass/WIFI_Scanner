@@ -129,7 +129,7 @@ public sealed partial class AccessPointsViewModel : WifiViewModelBase
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 AdapterText = adapters.Count == 0 ? "Wi-Fi адаптер не обнаружен" :
-                    string.Join(" • ", adapters.Select(a => $"{a.Description} ({FormatAdapterState(a.State)})"));
+                    string.Join(", ", adapters.Select(a => $"{a.Description} ({FormatAdapterState(a.State)})"));
                 HasAdapter = adapters.Count > 0;
                 SetError(adapters.Count == 0 ? new WifiException(WifiErrorKind.NoAdapter, "No adapter.") : null);
             });

@@ -5,9 +5,15 @@
     <Style Selector="Border.counter"><Setter Property="Padding" Value="10,5" /></Style>
     <Style Selector="Border.counter TextBlock"><Setter Property="VerticalAlignment" Value="Center" /></Style>
     <Style Selector="TextBlock.number"><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="FontSize" Value="18" /></Style>
+    <Style Selector="TextBlock.cell">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="Margin" Value="6,0" />
+      <Setter Property="ToolTip.Tip" Value="{Binding $self.Text}" />
+    </Style>
     <Style Selector="ComboBox"><Setter Property="HorizontalAlignment" Value="Stretch" /></Style>
   </UserControl.Styles>
-  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="6">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto,Auto" RowSpacing="6">
     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="16">
       <TextBlock Classes="title" Text="Анализ контента" VerticalAlignment="Center" />
       <TextBlock Grid.Column="1" Text="{Binding HeaderInfo}" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource WarningBrush}"
@@ -27,88 +33,101 @@
     </Grid>
     <SelectableTextBlock Grid.Row="2" Text="{Binding Location.PathToFile}" Foreground="{DynamicResource MutedBrush}"
                          TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Location.PathToFile}" />
-    <Grid Grid.Row="3" ColumnDefinitions="Auto,Auto,Auto,Auto,170,*,Auto" ColumnSpacing="18" IsVisible="{Binding Choosing}">
-      <CheckBox Content="{Binding WebTitle}" IsChecked="{Binding Web,Mode=TwoWay}" IsEnabled="{Binding CanConfigure}" />
-      <CheckBox Grid.Column="1" Content="{Binding SmbTitle}" IsChecked="{Binding Smb,Mode=TwoWay}" IsEnabled="{Binding CanConfigure}" />
-      <CheckBox Grid.Column="2" Content="{Binding FtpTitle}" IsChecked="{Binding Ftp,Mode=TwoWay}" IsEnabled="{Binding CanConfigure}" />
-      <TextBlock Grid.Column="3" Text="Область" VerticalAlignment="Center" />
-      <ComboBox Grid.Column="4" ItemsSource="{Binding Areas}" SelectedIndex="{Binding Area,Mode=TwoWay}" IsEnabled="{Binding CanConfigure}" />
+    <Grid Grid.Row="3" ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto" ColumnSpacing="12" IsVisible="{Binding Choosing}">
+      <DropDownButton x:Name="SourcePicker" Width="200" Content="{Binding SourcesTitle}" IsEnabled="{Binding CanFilter}">
+        <DropDownButton.Flyout>
+          <Flyout Placement="BottomEdgeAlignedLeft">
+            <StackPanel MinWidth="178" Spacing="3">
+              <CheckBox Content="Все источники" IsChecked="{Binding AllSources,Mode=OneWay}" Command="{Binding ToggleSourcesCommand}" />
+              <Separator />
+              <CheckBox Content="{Binding WebTitle}" IsChecked="{Binding Web,Mode=TwoWay}" />
+              <CheckBox Content="{Binding SmbTitle}" IsChecked="{Binding Smb,Mode=TwoWay}" />
+              <CheckBox Content="{Binding FtpTitle}" IsChecked="{Binding Ftp,Mode=TwoWay}" />
+            </StackPanel>
+          </Flyout>
+        </DropDownButton.Flyout>
+      </DropDownButton>
+      <CheckBox Grid.Column="1" Content="Сигнатурный анализ" IsChecked="{Binding Sign,Mode=TwoWay}" IsEnabled="{Binding CanConfigure}" />
+      <CheckBox Grid.Column="2" Content="ML.NET" IsChecked="{Binding Ml,Mode=TwoWay}" IsEnabled="{Binding CanConfigure}" />
+      <Button Grid.Column="3" Content="База сигнатур" Click="RulesClick" IsEnabled="{Binding CanChange}" />
+      <Button Grid.Column="4" Content="ML-модели" Click="ModelsClick" IsEnabled="{Binding CanChange}" />
+      <Button Grid.Column="6" Content="Начать анализ" Classes="primary" Command="{Binding StartCommand}" IsEnabled="{Binding CanStart}" IsVisible="{Binding !Running}" />
+      <Button Grid.Column="6" Content="Остановить" Command="{Binding StopCommand}" IsVisible="{Binding Running}" />
     </Grid>
     <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding !Choosing}">
       <TextBlock Text="{Binding RunOptions}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding RunOptions}" />
       <Button Grid.Column="1" Content="К материалам" Command="{Binding MaterialsCommand}" IsVisible="{Binding !Running}" IsEnabled="{Binding CanChange}" />
       <Button Grid.Column="1" Content="Остановить" Command="{Binding StopCommand}" IsVisible="{Binding Running}" />
     </Grid>
-    <Grid Grid.Row="4" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto" ColumnSpacing="10" IsVisible="{Binding Choosing}">
-      <CheckBox Content="Сигнатурный анализ" IsChecked="{Binding Sign,Mode=TwoWay}" IsEnabled="{Binding CanConfigure}" />
-      <CheckBox Grid.Column="1" Content="ML.NET" IsChecked="{Binding Ml,Mode=TwoWay}" IsEnabled="{Binding CanConfigure}" />
-      <Button Grid.Column="2" Content="База сигнатур" Click="RulesClick" IsEnabled="{Binding CanChange}" />
-      <Button Grid.Column="3" Content="ML-модели" Click="ModelsClick" IsEnabled="{Binding CanChange}" />
-      <Button Grid.Column="5" Content="Начать анализ" Classes="primary" Command="{Binding StartCommand}" IsEnabled="{Binding CanStart}" />
-      <Button Grid.Column="6" Content="Остановить" Command="{Binding StopCommand}" IsEnabled="{Binding Running}" />
-    </Grid>
-    <Grid Grid.Row="5" ColumnDefinitions="*,*,*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="3">
+    <Grid Grid.Row="4" ColumnDefinitions="*,*,*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="3">
       <Border Classes="card counter"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="Выбрано" /><TextBlock Grid.Column="1" Text="{Binding Total}" Classes="number" /></Grid></Border>
       <Border Grid.Column="1" Classes="card counter"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="Обработано" /><TextBlock Grid.Column="1" Text="{Binding Processed}" Classes="number" /></Grid></Border>
       <Border Grid.Column="2" Classes="card counter"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="К проверке" /><TextBlock Grid.Column="1" Text="{Binding Flagged}" Classes="number" Foreground="{DynamicResource WarningBrush}" /></Grid></Border>
       <Border Grid.Column="3" Classes="card counter"><Grid ColumnDefinitions="*,Auto"><TextBlock Text="Ошибки" /><TextBlock Grid.Column="1" Text="{Binding Errors}" Classes="number" /></Grid></Border>
       <ProgressBar Grid.Row="1" Grid.ColumnSpan="4" Value="{Binding Percent}" Height="4" IsVisible="{Binding Running}" />
     </Grid>
-    <Grid Grid.Row="6" ColumnDefinitions="*,Auto,155,Auto" ColumnSpacing="8">
-      <TextBox Text="{Binding Search,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged,Delay=180}" PlaceholderText="Поиск по материалу, источнику, категории или состоянию" />
-      <TextBlock Grid.Column="1" Text="Сортировка" VerticalAlignment="Center" />
-      <ComboBox Grid.Column="2" ItemsSource="{Binding Sorts}" SelectedIndex="{Binding Sort,Mode=TwoWay}" />
-      <Button Grid.Column="3" Command="{Binding ReverseCommand}" Content="{Binding Direction}" ToolTip.Tip="Изменить направление сортировки" />
+    <Grid Grid.Row="5" ColumnDefinitions="Auto,*">
+      <CheckBox x:Name="SelectVisible" Content="Выделить все" Margin="6,0,16,0"
+                ToolTip.Tip="Отметить или снять отметки только у показанных материалов"
+                IsVisible="{Binding Choosing}" IsEnabled="{Binding CanSelect}"
+                IsChecked="{Binding AllVisible,Mode=OneWay}" Command="{Binding ToggleVisibleCommand}" />
+      <TextBox Grid.Column="1" Text="{Binding Search,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged,Delay=180}"
+               PlaceholderText="Поиск по материалу, источнику, категории или состоянию" />
     </Grid>
-    <Grid Grid.Row="7" ColumnDefinitions="2.1*,*" ColumnSpacing="10">
-      <Border Classes="card" Padding="0" ClipToBounds="True">
-        <Grid>
-          <TableView ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected,Mode=TwoWay}"
-                     CanUserResizeColumns="True" AutoScrollToSelectedItem="False" ScrollViewer.AllowAutoHide="False">
-            <TableView.Columns>
-              <TableViewColumn Header="Материал" Width="175">
-                <TableViewColumn.CellTemplate><DataTemplate x:DataType="vm:ContentRow">
-                  <DockPanel>
-                    <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Chosen,Mode=TwoWay}" IsVisible="{Binding CanMark}"
-                              MinHeight="20" Padding="0" Margin="0,0,6,0" ToolTip.Tip="Отметить и перейти к области «Отмеченные»" />
-                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
-                  </DockPanel>
-                </DataTemplate></TableViewColumn.CellTemplate>
-              </TableViewColumn>
-              <TableViewColumn Header="Источник" Width="80" Binding="{ReflectionBinding Source}" />
-              <TableViewColumn Header="Сигнатуры" Width="126" Binding="{ReflectionBinding Signatures}" />
-              <TableViewColumn Header="ML.NET" Width="124" Binding="{ReflectionBinding Ml}" />
-              <TableViewColumn Header="Категории" Width="158" Binding="{ReflectionBinding Categories}" />
-              <TableViewColumn Header="Состояние" Width="154" Binding="{ReflectionBinding Status}" />
-            </TableView.Columns>
-          </TableView>
-          <TextBlock Text="{Binding Empty}" Margin="10,44,10,8" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
-        </Grid>
-      </Border>
-      <Border Grid.Column="1" Classes="card">
-        <ScrollViewer ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="8" Margin="0,0,9,0">
-            <TextBlock Classes="section" Text="{Binding DetailsTitle}" TextWrapping="Wrap" />
-            <SelectableTextBlock Text="{Binding DetailText}" TextWrapping="Wrap" />
-            <Button Content="Папка оригинала" Command="{Binding OpenOriginalCommand}" IsVisible="{Binding !Choosing}" />
-            <StackPanel IsVisible="{Binding CanReview}" Spacing="6">
-              <TextBlock Classes="section" Text="Решение специалиста" />
-              <ComboBox ItemsSource="{Binding Categories}" SelectedItem="{Binding Category,Mode=TwoWay}" />
-              <ComboBox ItemsSource="{Binding Decisions}" SelectedIndex="{Binding Verdict,Mode=TwoWay}" />
-              <TextBox Text="{Binding Comment,Mode=TwoWay}" PlaceholderText="Комментарий" AcceptsReturn="True" TextWrapping="Wrap" MaxLength="2000" MaxHeight="120" />
-              <Button Content="Сохранить решение" Command="{Binding DecideCommand}" />
-              <TextBlock Classes="subtitle" Text="{Binding DecisionTime}" />
-            </StackPanel>
-          </StackPanel>
-        </ScrollViewer>
-      </Border>
-    </Grid>
-    <StackPanel Grid.Row="8" Spacing="3">
-      <TextBlock Text="{Binding Info}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Info}" />
+    <Border Grid.Row="6" Classes="card" Padding="0" ClipToBounds="True">
+      <Grid>
+        <TableView x:Name="MaterialsTable" ContextRequested="RowMenu" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected,Mode=TwoWay}"
+                   CanUserResizeColumns="True" AutoScrollToSelectedItem="False" ScrollViewer.AllowAutoHide="False">
+          <TableView.Columns>
+            <TableViewColumn Header="Материал" Width="2*">
+              <TableViewColumn.CellTemplate><DataTemplate x:DataType="vm:ContentRow">
+                <DockPanel>
+                  <CheckBox DockPanel.Dock="Left" IsChecked="{Binding Chosen,Mode=TwoWay}" IsVisible="{Binding CanMark}"
+                            IsEnabled="{Binding $parent[TableView].((vm:ContentAnalysisViewModel)DataContext).CanFilter}"
+                            MinHeight="20" Padding="0" Margin="0,0,6,0" ToolTip.Tip="Включить материал в анализ" />
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" VerticalAlignment="Center" />
+                </DockPanel>
+              </DataTemplate></TableViewColumn.CellTemplate>
+            </TableViewColumn>
+            <TableViewColumn Header="Источник" Width="90">
+              <TableViewColumn.CellTemplate><DataTemplate x:DataType="vm:ContentRow">
+                <TextBlock Classes="cell" Text="{Binding Source}" />
+              </DataTemplate></TableViewColumn.CellTemplate>
+            </TableViewColumn>
+            <TableViewColumn Header="Сигнатуры" Width="1.15*">
+              <TableViewColumn.CellTemplate><DataTemplate x:DataType="vm:ContentRow">
+                <TextBlock Classes="cell" Text="{Binding Signatures}" />
+              </DataTemplate></TableViewColumn.CellTemplate>
+            </TableViewColumn>
+            <TableViewColumn Header="ML.NET" Width="1.15*">
+              <TableViewColumn.CellTemplate><DataTemplate x:DataType="vm:ContentRow">
+                <TextBlock Classes="cell" Text="{Binding Ml}" />
+              </DataTemplate></TableViewColumn.CellTemplate>
+            </TableViewColumn>
+            <TableViewColumn Header="Категории" Width="1.85*">
+              <TableViewColumn.CellTemplate><DataTemplate x:DataType="vm:ContentRow">
+                <TextBlock Classes="cell" Text="{Binding Categories}" />
+              </DataTemplate></TableViewColumn.CellTemplate>
+            </TableViewColumn>
+            <TableViewColumn Header="Состояние" Width="1.45*">
+              <TableViewColumn.CellTemplate><DataTemplate x:DataType="vm:ContentRow">
+                <TextBlock Classes="cell" Text="{Binding Status}" />
+              </DataTemplate></TableViewColumn.CellTemplate>
+            </TableViewColumn>
+          </TableView.Columns>
+        </TableView>
+        <TextBlock Text="{Binding Empty}" Margin="10,44,10,8" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+      </Grid>
+    </Border>
+    <StackPanel Grid.Row="7" Spacing="3">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+        <TextBlock Text="{Binding Info}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Info}" />
+        <TextBlock Grid.Column="1" Classes="subtitle" IsVisible="{Binding CanSave}" Text="Для оценки нажмите правой кнопкой на строку с признаками" />
+      </Grid>
       <SelectableTextBlock Text="{Binding Message}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Message}"
                            IsVisible="{Binding !!Message}" Foreground="{DynamicResource WarningBrush}" />
     </StackPanel>
-    <Grid Grid.Row="9" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+    <Grid Grid.Row="8" ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
       <TextBlock Text="История" VerticalAlignment="Center" />
       <ComboBox Grid.Column="1" ItemsSource="{Binding History}" SelectedItem="{Binding HistoryItem,Mode=TwoWay}" IsEnabled="{Binding CanChange}" />
       <CheckBox Grid.Column="2" Content="Другая папка" IsChecked="{Binding CustomDestination,Mode=TwoWay}" IsEnabled="{Binding CanSave}" />

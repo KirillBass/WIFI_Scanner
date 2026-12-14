@@ -39,8 +39,8 @@ public sealed class NetworkSessionViewModel : ViewModelBase, IDisposable
         WifiConnectionState.Failed => "Подключение не установлено.",
         _ => "Выберите сетевой интерфейс или подключитесь к Wi-Fi."
     };
-    public string Summary => IsReady ? $"{InterfaceName} · {Ipv4}/{Current.PrefixLength}" +
-        (Current.Ssid is { Length: > 0 } ? $" · {Ssid}" : "") : Status;
+    public string Summary => IsReady ? $"{InterfaceName}, {Ipv4}/{Current.PrefixLength}" +
+        (Current.Ssid is { Length: > 0 } ? $", {Ssid}" : "") : Status;
 
     public void Refresh() => OnUpdated(_sessions, _sessions.Current);
 

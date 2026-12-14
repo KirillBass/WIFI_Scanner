@@ -11,7 +11,7 @@ public sealed record AuditTarget(IPAddress Address, string Name, bool IsLocal, b
 {
     public IReadOnlyList<string> KnownHostnames { get; init; } = [];
     public IReadOnlyList<int> ExtraPorts { get; init; } = [];
-    public string DisplayText => $"{Address} · {Name}";
+    public string DisplayText => $"{Address}, {Name}";
 }
 public sealed record PortScanResult(IPAddress Address, int Port, PortState State, TimeSpan Elapsed, string? Error = null);
 public sealed record ServiceIdentity(string Protocol, string? Product, string? Version,
@@ -42,7 +42,7 @@ public sealed record AuditRow(Guid SessionId, AuditTarget Target, int Port, Serv
     public string Version => Service.Version ?? "-";
     public string Confidence => Service.Confidence.ToString();
     public string CheckedAtText => DetectedAt.ToLocalTime().ToString("dd.MM HH:mm:ss");
-    public string Details => $"{Address}:{Port} · {Name}\nTCP · {Protocol} · {Product} · {Version}\nДостоверность: {Confidence}\nПрофиль: {Profile} · {DetectedAt:dd.MM.yyyy HH:mm:ss}\n{Service.Evidence}\n{Service.Metadata}";
+    public string Details => $"{Address}:{Port}, {Name}\nTCP {Protocol}, {Product}, {Version}\nДостоверность: {Confidence}\nПрофиль: {Profile}, {DetectedAt:dd.MM.yyyy HH:mm:ss}\n{Service.Evidence}\n{Service.Metadata}";
 }
 public sealed record AuditProgress(int HostsCompleted, int HostsTotal, long Checked, long Total,
     long Open, long Closed, long TimedOut, long Unavailable, long Errors, long Identified, TimeSpan Elapsed);

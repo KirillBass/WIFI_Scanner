@@ -28,7 +28,7 @@ public sealed partial class ResourceCatalogViewModel
         public string Summary => Result.State switch
         {
             CatalogState.Complete => $"Общих папок: {Rows.Count:N0}",
-            CatalogState.Partial => $"Общих папок: {Rows.Count:N0} · список неполный",
+            CatalogState.Partial => $"Общих папок: {Rows.Count:N0}, список неполный",
             _ => Result.Access switch
             {
                 ResourceAccess.AuthenticationRequired => "Требуется авторизация",
@@ -52,7 +52,7 @@ public sealed partial class ResourceCatalogViewModel
     public string SmbShareHeading => _smbListing?.HasList == true
         ? $"Обнаружено общих ресурсов: {SmbRows.Count:N0}" : "Общие папки";
     public string SmbShareCounts => _smbListing?.HasList == true
-        ? $"Обнаружено ресурсов: {SmbRows.Count:N0} · Доступно: {SmbRows.Count(row => row.Access == ResourceAccess.Granted):N0}" : "";
+        ? $"Обнаружено ресурсов: {SmbRows.Count:N0}, доступно: {SmbRows.Count(row => row.Access == ResourceAccess.Granted):N0}" : "";
     public string SmbListActionText => IsSmbAccountEditorOpen ? "Запросить список" : "Обновить список";
     public bool CanEditSmbAccount => IsSmb && _endpoint?.Port == 445 && smbShares is not null;
 

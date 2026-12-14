@@ -11,7 +11,7 @@ public enum RunState { Running, Complete, Partial, Cancelled, Interrupted }
 public sealed record Category(string Id, string Name, string Description, string Source, DateTimeOffset Updated,
     bool Enabled = true, bool Demo = false)
 {
-    public override string ToString() => Name + (Enabled ? "" : " (отключена)");
+    public override string ToString() => AnalysisLabels.Caption(Name) + (Enabled ? "" : " (отключена)");
 }
 
 public sealed record Signature(string Id, string CategoryId, RuleKind Kind, string Pattern, string Source,
@@ -19,14 +19,27 @@ public sealed record Signature(string Id, string CategoryId, RuleKind Kind, stri
 
 public sealed record RuleSet(long Revision, string Hash, Category[] Categories, Signature[] Rules)
 {
-    public IEnumerable<Signature> Active => Rules.Where(r => r.Enabled &&
-        Categories.Any(c => c.Enabled && c.Id == r.CategoryId));
+    // Absent in older revisions. Removed IDs stay reserved even after further edits.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? RetiredIds { get; init; }
+
+    public IEnumerable<Signature> Active
+    {
+        get
+        {
+            var enabled = Categories.Where(c => c.Enabled).Select(c => c.Id).ToHashSet();
+            return Rules.Where(r => r.Enabled && enabled.Contains(r.CategoryId));
+        }
+    }
 }
 
 public interface ISignatureLibrary
 {
     RuleSet Read();
     RuleSet Save(long expectedRevision, Category? category, Signature? rule);
+    void CheckCategoryRemoval(string categoryId);
+    RuleSet DeleteRule(long expectedRevision, string ruleId);
+    RuleSet DeleteCategory(long expectedRevision, string categoryId);
 }
 
 public sealed record ModelInfo(string Name, string Version, string Input, string CategoryId, string Hash,
@@ -39,6 +52,7 @@ public sealed record AnalysisSetup(RuleSet Rules, ModelInfo[] Models, string[] M
     public bool CanPredict => Models.Length > 0;
     public string RuleVersion => "rules-1/" + Rules.Hash;
     public string NameOf(string id) => Rules.Categories.FirstOrDefault(c => c.Id == id)?.Name ?? id;
+    public string DisplayNameOf(string id) => AnalysisLabels.Caption(NameOf(id));
 }
 
 public sealed record Selection(string Directory, string[] Sources, Scope Scope, long[] Marked,
@@ -106,6 +120,10 @@ public interface IContentAnalysis
 
 public static class AnalysisLabels
 {
+    // Only captions produced by earlier releases. Never apply to paths, IDs, patterns or evidence.
+    public static string Caption(string text) => text.Replace(" · ", ": ").Replace(" • ", ": ");
+    public static string Fields(string text) => text.Replace(" · ", ", ").Replace(" • ", ", ");
+
     public static string State(RunState state) => state switch
     {
         RunState.Running => "Идёт анализ", RunState.Complete => "Завершён", RunState.Cancelled => "Остановлен",
@@ -131,10 +149,10 @@ public static class AnalysisLabels
         if (result.Results.Length == 0) return Status(result.State);
         string text = ml ? $"P макс. {result.Results.Max(x => x.Score):0.000}" :
             $"Совпадений {result.Results.Sum(x => x.Evidence.Sum(m => (long)m.Count))}";
-        return result.State == Coverage.Complete ? text : $"{Status(result.State)} · {text}";
+        return result.State == Coverage.Complete ? text : $"{Status(result.State)}, {text}";
     }
     public static string Outcome(ItemResult item) =>
         (item.PositiveIds.Length == 0 ? item.State == Coverage.Complete ? "Не выявлено" : "" :
             item.Diverges ? "Расхождение" : "К проверке") +
-        (item.State == Coverage.Complete ? "" : (item.PositiveIds.Length > 0 ? " · " : "") + Status(item.State));
+        (item.State == Coverage.Complete ? "" : (item.PositiveIds.Length > 0 ? ", " : "") + Status(item.State));
 }

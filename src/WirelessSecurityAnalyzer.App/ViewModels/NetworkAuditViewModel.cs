@@ -76,17 +76,17 @@ public sealed partial class NetworkAuditViewModel : ViewModelBase, IDisposable
         Devices.IsBusy ? "Выполняется поиск устройств. Дождитесь завершения или остановите его в разделе «Устройства»." :
         !Devices.CanOpenAudit ? "Сначала завершите поиск устройств для выбранного интерфейса." : "";
     public bool HasReadinessMessage => ReadinessText.Length > 0;
-    public string ContextSummary => Session.IsReady ? $"{Session.InterfaceName} · {Session.Ipv4}/{Session.Current.PrefixLength}" : "Сеть не выбрана";
+    public string ContextSummary => Session.IsReady ? $"{Session.InterfaceName}, {Session.Ipv4}/{Session.Current.PrefixLength}" : "Сеть не выбрана";
     public bool ShowAuditStatus => Session.IsReady || HasAudit || StatusText != "Аудит ещё не запускался.";
     public bool ShowDetailsHint => _snapshot.Stage == AuditStage.Completed && !IsResultsEmpty;
     public string CompactStatus => _snapshot.Stage switch
     {
         AuditStage.Preparing => "Поиск устройств и подготовка целей…",
-        AuditStage.Scanning or AuditStage.Detecting => $"Проверено устройств: {_snapshot.Progress.HostsCompleted}/{_snapshot.Progress.HostsTotal} · TCP: {_snapshot.Progress.Checked:N0}/{_snapshot.Progress.Total:N0} · служб: {_snapshot.Progress.Identified}",
-        AuditStage.FindingSites => $"Поиск сайтов и страниц · {_allRows.Sum(r => r.HttpSites.Sum(s => s.Pages.Count))} страниц",
-        AuditStage.Completed when !_snapshot.TargetServicesOnly => $"Аудит завершён. Открыто портов: {_snapshot.Progress.Open} · определено служб: {_snapshot.Progress.Identified}",
+        AuditStage.Scanning or AuditStage.Detecting => $"Проверено устройств: {_snapshot.Progress.HostsCompleted}/{_snapshot.Progress.HostsTotal}, TCP: {_snapshot.Progress.Checked:N0}/{_snapshot.Progress.Total:N0}, служб: {_snapshot.Progress.Identified}",
+        AuditStage.FindingSites => $"Поиск сайтов и страниц, {_allRows.Sum(r => r.HttpSites.Sum(s => s.Pages.Count))} страниц",
+        AuditStage.Completed when !_snapshot.TargetServicesOnly => $"Аудит завершён. Открыто портов: {_snapshot.Progress.Open}, определено служб: {_snapshot.Progress.Identified}",
         AuditStage.Completed => MatchedEndpointCount == 0 ? "Поиск завершён. Подходящие службы не найдены." :
-            $"Поиск завершён. Подтверждено целевых служб: {MatchedEndpointCount} · узлов: {MatchedHostCount}",
+            $"Поиск завершён. Подтверждено целевых служб: {MatchedEndpointCount}, узлов: {MatchedHostCount}",
         AuditStage.Cancelled => "Поиск остановлен. Частичные результаты сохранены.",
         AuditStage.NetworkChanged => "Сеть изменилась. Поиск остановлен.",
         AuditStage.Failed => "Поиск завершился с ошибкой. Сохранены доступные результаты.",
@@ -142,12 +142,12 @@ public sealed partial class NetworkAuditViewModel : ViewModelBase, IDisposable
     public bool IsFullProfile => SelectedProfileIndex == 2;
     public string SelectionDetails => SelectedRow?.Details ?? "Выберите строку, чтобы увидеть ответ протокола и сведения об определении службы.";
     public bool HasSelection => SelectedRow is not null;
-    public string SelectionHeading => SelectedRow is { } row ? $"{row.Address}:{row.Port} · {row.Protocol}" : "Сведения о службе";
+    public string SelectionHeading => SelectedRow is { } row ? $"{row.Address}:{row.Port}, {row.Protocol}" : "Сведения о службе";
     public string SelectionProduct => SelectedRow is { HasSmbService: true } smb
         ? string.IsNullOrWhiteSpace(smb.Service.Version) ? "Протокол SMB" : $"Протокол: SMB {smb.Service.Version}"
         : SelectedSite is { Server.Length: > 0 } site ? site.Server : SelectedRow is { } row
         ? row.Product + (!string.IsNullOrWhiteSpace(row.Service.Version) && row.Service.Version != "-" &&
-            !row.Product.Contains(row.Service.Version, StringComparison.OrdinalIgnoreCase) ? " · " + row.Service.Version : "") : "";
+            !row.Product.Contains(row.Service.Version, StringComparison.OrdinalIgnoreCase) ? ", " + row.Service.Version : "") : "";
     public string SelectionStatus => SelectedSite is not null ? SiteStatus : SelectedRow is { } row ?
         row.Service.Confidence == ServiceConfidence.Unknown ? "Протокол не подтверждён." : "Определение службы: " + row.Confidence : "Выберите строку службы.";
     public bool HasHttpExchange => SelectedSite?.Exchange is not null;
@@ -177,8 +177,8 @@ public sealed partial class NetworkAuditViewModel : ViewModelBase, IDisposable
     public bool HasSites => SelectedSites.Count > 0;
     public IReadOnlyList<HttpPage> SelectedPages => SelectedSite?.Pages ?? [];
     public string SiteDetails => SelectedSite?.Details ?? "Выберите HTTP-результат службы.";
-    public string SiteStatus => SelectedSite is { } site ? $"{site.StateText}{(site.IsPartial ? " · неполный результат" : "")}\n{site.Message}".Trim() : "";
-    public string WebProgressText => $"HTTP-результатов: {_allRows.Sum(r => r.HttpSites.Count)} · Проверяются: {_allRows.Sum(r => r.HttpSites.Count(s => s.State == HttpSiteState.Checking))} · HTML-страниц: {_allRows.Sum(r => r.HttpSites.Sum(s => s.Pages.Count))}";
+    public string SiteStatus => SelectedSite is { } site ? $"{site.StateText}{(site.IsPartial ? ", неполный результат" : "")}\n{site.Message}".Trim() : "";
+    public string WebProgressText => $"HTTP-результатов: {_allRows.Sum(r => r.HttpSites.Count)}, проверяются: {_allRows.Sum(r => r.HttpSites.Count(s => s.State == HttpSiteState.Checking))}, HTML-страниц: {_allRows.Sum(r => r.HttpSites.Sum(s => s.Pages.Count))}";
     public string ResultCount => $"Показано: {Rows.Count} из {_allRows.Count}";
     [ObservableProperty, NotifyCanExecuteChangedFor(nameof(RefreshDevicesCommand), nameof(DisconnectCommand), nameof(StartAuditCommand), nameof(FindTargetServersCommand), nameof(FindAllSitesOnDeviceCommand)), NotifyPropertyChangedFor(nameof(CanConfigure))]
     private bool _isBusy;
@@ -351,7 +351,7 @@ public sealed partial class NetworkAuditViewModel : ViewModelBase, IDisposable
         IsAuditing = snapshot.IsRunning; StatusText = snapshot.Message;
         var p = snapshot.Progress;
         ProgressPercent = p.Total == 0 ? 0 : 100d * p.Checked / p.Total;
-        ProgressText = $"Устройства: {p.HostsCompleted}/{p.HostsTotal} · TCP-порты: {p.Checked}/{p.Total} · Открыто: {p.Open} · Служб подтверждено: {p.Identified}\nЗакрыто: {p.Closed} · Таймаут: {p.TimedOut} · Недоступно: {p.Unavailable} · Ошибки: {p.Errors} · Время: {p.Elapsed:hh\\:mm\\:ss}";
+        ProgressText = $"Устройства: {p.HostsCompleted}/{p.HostsTotal}, TCP-порты: {p.Checked}/{p.Total}, открыто: {p.Open}, служб подтверждено: {p.Identified}\nЗакрыто: {p.Closed}, таймаут: {p.TimedOut}, недоступно: {p.Unavailable}, ошибки: {p.Errors}, время: {p.Elapsed:hh\\:mm\\:ss}";
         // A queued update from the previous session must not put old rows back into the UI.
         _snapshot = snapshot.SessionId == Session.Current.SessionId && Session.IsReady ? snapshot : AuditSnapshot.Empty;
         Catalog.SetScope(_snapshot.AuditId);

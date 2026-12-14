@@ -72,7 +72,7 @@ public sealed partial class FtpServiceDetector : IServiceDetector
                 var line = raw.TrimEnd('\r');
                 if (line.StartsWith("215 ", StringComparison.Ordinal) && line.Length > 4)
                     return new("FTP", null, null, ServiceConfidence.High,
-                        "FTP 220 · SYST " + ProbeIo.Clean(line, 512),
+                        "FTP 220, SYST " + ProbeIo.Clean(line, 512),
                         "Приветствие 220 и ответ на SYST. Вход и запрос ресурсов не выполнялись.");
                 if (line.Length >= 4 && line[0] is '4' or '5' && line[1..3].All(char.IsAsciiDigit) && line[3] == ' ') return null;
             }

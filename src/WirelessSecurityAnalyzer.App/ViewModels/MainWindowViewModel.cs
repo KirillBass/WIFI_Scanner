@@ -73,9 +73,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     [NotifyPropertyChangedFor(nameof(CurrentPage))]
     private NavigationItem? _selectedNavigation;
     public ViewModelBase CurrentPage => (SelectedNavigation ?? _defaultNavigation).Page;
-    public string ActivitySummary => (_audit?.IsAuditing == true ? _audit.CompactStatus + " · " :
-        _devices.IsBusy ? "Поиск устройств · " : _devices.IsMonitoring ? "Мониторинг устройств · " :
-        _accessPoints.IsBusy ? "Сканирование эфира · " : _signal.IsMonitoring ? "Мониторинг сигнала · " : "") + (Session?.Summary ?? "Выберите сетевой интерфейс");
+    public string ActivitySummary => (_audit?.IsAuditing == true ? _audit.CompactStatus + ", " :
+        _devices.IsBusy ? "Поиск устройств, " : _devices.IsMonitoring ? "Мониторинг устройств, " :
+        _accessPoints.IsBusy ? "Сканирование эфира, " : _signal.IsMonitoring ? "Мониторинг сигнала, " : "") + (Session?.Summary ?? "Выберите сетевой интерфейс");
     [RelayCommand]
     private void Navigate(string page)
     {

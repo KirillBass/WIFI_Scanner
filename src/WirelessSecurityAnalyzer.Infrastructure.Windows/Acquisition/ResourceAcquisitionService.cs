@@ -74,7 +74,7 @@ public sealed class ResourceAcquisitionService(INetworkSessionService sessions, 
             {
                 if (ct.IsCancellationRequested || !IsCurrent(sessions.Current) || !await networks.IsCurrentAsync(network, ct))
                 { lifetime.Cancel(); break; }
-                state = state with { Status = $"Получение · {item.Name}" };
+                state = state with { Status = $"Получение файла {item.Name}" };
                 progress.Report(state);
                 var id = db.Begin(sourceId, item);
                 var committed = false;
@@ -87,7 +87,7 @@ public sealed class ResourceAcquisitionService(INetworkSessionService sessions, 
                     if (prepare && (!copy.Reused || db.List(copy.Id).Single().Preparation is not
                         (PreparationState.Ready or PreparationState.Image)))
                     {
-                        progress.Report(state with { Status = $"Подготовка · {item.Name}" });
+                        progress.Report(state with { Status = $"Подготовка файла {item.Name}" });
                         ExtractedContent result;
                         try { result = await extraction.PrepareAsync(copy.Path, copy.Info.MediaType, copy.Info.Charset, ct); }
                         catch (OperationCanceledException) when (ct.IsCancellationRequested)

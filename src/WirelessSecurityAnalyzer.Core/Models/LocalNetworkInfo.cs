@@ -13,7 +13,7 @@ public sealed record LocalNetworkInfo(string InterfaceId, int InterfaceIndex, st
     public IPAddress SubnetMask => Subnet.Mask;
     public IPAddress NetworkAddress => Subnet.NetworkAddress;
     public IPAddress? BroadcastAddress => Subnet.BroadcastAddress;
-    public string DisplayName => $"{Name} · {LocalIpv4}/{PrefixLength}";
+    public string DisplayName => $"{Name}, {LocalIpv4}/{PrefixLength}";
     public bool HasSameContext(LocalNetworkInfo other) =>
         string.Equals(InterfaceId, other.InterfaceId, StringComparison.OrdinalIgnoreCase) &&
         InterfaceIndex == other.InterfaceIndex && LocalIpv4.Equals(other.LocalIpv4) &&

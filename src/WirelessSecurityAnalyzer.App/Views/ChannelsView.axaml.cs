@@ -112,7 +112,7 @@ public partial class ChannelsView : PlotViewBase
     {
         var ap = curve.AccessPoint;
         var ssid = ap.IsHidden || string.IsNullOrEmpty(ap.Ssid) ? "Скрытая сеть" : ap.Ssid;
-        return $"{ssid} · {ap.Bssid} · канал {ap.Channel} · {ap.FrequencyMhz:0.#} МГц · {ap.RssiDbm} dBm";
+        return $"{ssid}, {ap.Bssid}, канал {ap.Channel}, {ap.FrequencyMhz:0.#} МГц, {ap.RssiDbm} dBm";
     }
 
     private sealed class ChannelTicks(ChannelAnalysisSnapshot? analysis) : ITickGenerator

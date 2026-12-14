@@ -1,115 +1,184 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
 using WirelessSecurityAnalyzer.Core.Content;
 
 namespace WirelessSecurityAnalyzer.App.ViewModels;
 
+public sealed record SignatureGroup(Category Value, Signature[] Rules)
+{
+    public string Name => AnalysisLabels.Caption(Value.Name);
+    public string State => (Value.Enabled, Value.Demo) switch
+    {
+        (true, true) => "Демо", (true, false) => "Включена",
+        (false, true) => "Отключена, демо", _ => "Отключена"
+    };
+    public string Count => $"Правил {Rules.Length}";
+    public string Details => $"ID {Value.Id}, {State.ToLowerInvariant()}. Источник: {Value.Source}";
+}
+
+public sealed record RuleEntry(Signature Value)
+{
+    public string Title => Value.Pattern.ReplaceLineEndings(" ");
+    public string Type => SignatureDraft.Types[(int)Value.Kind];
+    public string State => (Value.Enabled ? "Включено" : "Отключено") + (Value.Demo ? ", демо" : "");
+    public string Details => $"ID {Value.Id}, источник: {Value.Source}";
+}
+
 public sealed partial class SignatureEditorViewModel : ViewModelBase
 {
     private readonly ISignatureLibrary _library;
-    private RuleSet _catalog;
-    public string[] Types { get; } = ["Слово", "Фраза", "Регулярное выражение", "Комбинация", "SHA-256"];
-    public string[] Tabs { get; } = ["Правила", "Категории"];
-    public string Revision => $"Редакция {_catalog.Revision} · активных правил {_catalog.Active.Count()}";
-    public Category[] Categories => _catalog.Categories;
-    public bool RuleMode => Tab == 0;
-    public bool New => Current == null;
-    public bool IsCombination => RuleMode && Kind == (int)RuleKind.Combination;
-    public string Hint => !RuleMode ? "Опишите признаки и укажите источник." : (RuleKind)Kind switch
-    {
-        RuleKind.Word => "Целое слово. Словоформы и е/ё различаются.",
-        RuleKind.Phrase => "Последовательность слов. Пробелы и пунктуация между ними могут различаться.",
-        RuleKind.Regex => "Выражение .NET. Время одного поиска ограничено 200 мс.",
-        RuleKind.Combination => "Каждый признак на отдельной строке. Минимум 1 означает ИЛИ, число всех строк означает И.",
-        _ => "64 шестнадцатеричные цифры. Сравнение без учёта регистра."
-    };
+    private Index _index;
+    private bool _refreshing;
 
-    public sealed record Entry(string Id, string Title, string Source, string Text, bool Active, bool Demo)
+    // Build the index once per revision on a worker. Bind only the current group's rows.
+    private sealed class Index
     {
-        public string Label => (Active ? "" : "[Выкл.] ") + Title;
+        public RuleSet Catalog { get; }
+        public SignatureGroup[] Groups { get; }
+        public int Active { get; }
+
+        public Index(RuleSet catalog)
+        {
+            Catalog = catalog;
+            var rules = catalog.Rules.ToLookup(r => r.CategoryId);
+            Groups = catalog.Categories.Select(c => new SignatureGroup(c, rules[c.Id].ToArray())).ToArray();
+            Active = catalog.Active.Count();
+        }
     }
 
-    public Entry[] Entries => (RuleMode
-        ? _catalog.Rules.Select(x => new Entry(x.Id, x.Pattern.ReplaceLineEndings(" "), x.Source, x.Pattern, x.Enabled, x.Demo))
-        : _catalog.Categories.Select(x => new Entry(x.Id, x.Name, x.Source, x.Description, x.Enabled, x.Demo)))
-        .Where(x => $"{x.Title} {x.Id} {x.Text} {x.Source}".Contains(Search ?? "", StringComparison.OrdinalIgnoreCase)).ToArray();
+    [ObservableProperty] private string _categoryFilter = "", _ruleFilter = "", _notice = "";
+    [ObservableProperty] private SignatureGroup[] _groups = [];
+    [ObservableProperty] private RuleEntry[] _rules = [];
+    [ObservableProperty] private SignatureGroup? _group;
+    [ObservableProperty] private RuleEntry? _rule;
+    [ObservableProperty] private bool _busy;
 
-    [ObservableProperty] private int _tab, _kind;
-    [ObservableProperty] private string _search = "", _id = "", _title = "", _text = "", _source = "", _notice = "", _minimum = "1";
-    [ObservableProperty] private bool _enabled = true, _matchCase, _demo;
-    [ObservableProperty] private Category? _category;
-    [ObservableProperty] private Entry? _current;
+    public string Revision => $"Редакция {_index.Catalog.Revision}, активных правил {_index.Active}";
+    public string GroupCount => $"Категории {Count(Groups.Length, _index.Groups.Length)}";
+    public string RuleCount => $"Правила категории {Count(Rules.Length, Group?.Rules.Length ?? 0)}";
+    private static string Count(int shown, int total) => shown == total ? $"({total})" : $"({shown} из {total})";
+    public bool HasGroup => Group != null;
+    public bool HasRule => Rule != null;
+    public string ToggleLabel => Rule?.Value.Enabled == true ? "Отключить" : "Включить";
+    public string EmptyGroups => Groups.Length != 0 ? "" : _index.Groups.Length == 0 ?
+        "Создайте первую категорию." : "Категории не найдены.";
+    public string EmptyRules => Rules.Length != 0 || Group == null ? "" : Group.Rules.Length == 0 ?
+        "В этой категории пока нет правил." : "Подходящих правил в категории нет.";
 
     public SignatureEditorViewModel(ISignatureLibrary library, RuleSet catalog)
     {
         _library = library;
-        _catalog = catalog;
-        Current = Entries.FirstOrDefault();
-        if (Current == null) Fill();
+        _index = new(catalog);
+        FilterGroups(null, null);
     }
 
-    partial void OnSearchChanged(string value) => OnPropertyChanged(nameof(Entries));
-    partial void OnTabChanged(int value)
+    partial void OnCategoryFilterChanged(string value) => FilterGroups(Group?.Value.Id, Rule?.Value.Id);
+    partial void OnRuleFilterChanged(string value) => FilterRules(Rule?.Value.Id);
+    partial void OnGroupChanged(SignatureGroup? value)
     {
-        Search = "";
-        OnPropertyChanged(nameof(RuleMode));
-        OnPropertyChanged(nameof(Entries));
-        Current = Entries.FirstOrDefault();
-        Fill();
+        if (!_refreshing) FilterRules(null);
     }
-    partial void OnCurrentChanged(Entry? value) => Fill();
-    partial void OnKindChanged(int value)
+    partial void OnRuleChanged(RuleEntry? value)
     {
-        OnPropertyChanged(nameof(Hint));
-        OnPropertyChanged(nameof(IsCombination));
-        if (value == (int)RuleKind.Sha256) MatchCase = false;
+        OnPropertyChanged(nameof(HasRule));
+        OnPropertyChanged(nameof(ToggleLabel));
     }
 
-    private void Fill()
+    private void FilterGroups(string? groupId, string? ruleId)
     {
-        var rule = RuleMode ? _catalog.Rules.FirstOrDefault(x => x.Id == Current?.Id) : null;
-        OnPropertyChanged(nameof(New));
-        Id = Current?.Id ?? (RuleMode ? Guid.NewGuid().ToString("N") : "");
-        Title = Current?.Title ?? "";
-        Text = Current?.Text ?? "";
-        Source = Current?.Source ?? "";
-        Enabled = Current?.Active ?? true;
-        Demo = Current?.Demo ?? false;
-        Kind = (int)(rule?.Kind ?? RuleKind.Word);
-        MatchCase = rule?.MatchCase ?? false;
-        Minimum = (rule?.Minimum ?? 1).ToString();
-        Category = Categories.FirstOrDefault(c => c.Id == rule?.CategoryId) ?? Categories.FirstOrDefault();
-        Notice = "";
-        OnPropertyChanged(nameof(Hint));
-        OnPropertyChanged(nameof(IsCombination));
-    }
-    [RelayCommand] private void Add() { Current = null; Fill(); }
-
-    [RelayCommand] private async Task Save()
-    {
+        _refreshing = true;
         try
         {
-            string id = Id.Trim();
-            if (New && (RuleMode ? _catalog.Rules.Any(r => r.Id == id) : Categories.Any(c => c.Id == id)))
-                throw new InvalidDataException("Такой идентификатор уже существует.");
-            int minimum = 1;
-            if (IsCombination && !int.TryParse(Minimum, out minimum))
-                throw new InvalidDataException("Укажите минимальное число признаков.");
-            if (RuleMode && Category == null) throw new InvalidDataException("Выберите категорию.");
-            var category = RuleMode ? null : new Category(id, Title.Trim(), Text.Trim(), Source.Trim(), default, Enabled, Demo);
-            var rule = RuleMode ? new Signature(id, Category!.Id, (RuleKind)Kind, Text.Trim(), Source.Trim(),
-                default, Enabled, MatchCase, minimum, Demo) : null;
-            var revision = _catalog.Revision;
-            _catalog = await Task.Run(() => _library.Save(revision, category, rule));
-            Search = "";
-            OnPropertyChanged(nameof(Categories));
-            OnPropertyChanged(nameof(Entries));
+            var text = CategoryFilter.Trim();
+            Groups = text.Length == 0 ? _index.Groups : _index.Groups.Where(g =>
+                g.Name.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+                g.Value.Id.Contains(text, StringComparison.OrdinalIgnoreCase)).ToArray();
+            Group = Groups.FirstOrDefault(g => g.Value.Id == groupId) ?? Groups.FirstOrDefault();
+        }
+        finally { _refreshing = false; }
+        OnPropertyChanged(nameof(GroupCount));
+        OnPropertyChanged(nameof(EmptyGroups));
+        FilterRules(ruleId);
+    }
+
+    private void FilterRules(string? ruleId)
+    {
+        var text = RuleFilter.Trim();
+        bool Match(string field) => field.Contains(text, StringComparison.OrdinalIgnoreCase);
+        Rules = Group?.Rules.Where(r => text.Length == 0 || Match(r.Pattern) || Match(r.Id) || Match(r.Source))
+            .Select(r => new RuleEntry(r)).ToArray() ?? [];
+        Rule = Rules.FirstOrDefault(r => r.Value.Id == ruleId) ?? Rules.FirstOrDefault();
+        OnPropertyChanged(nameof(HasGroup));
+        OnPropertyChanged(nameof(RuleCount));
+        OnPropertyChanged(nameof(EmptyRules));
+    }
+
+    public SignatureDraft EditCategory(bool create) => new(_index.Catalog, false, create, Group?.Value, null);
+    public SignatureDraft EditRule(bool create) => new(_index.Catalog, true, create, Group?.Value, create ? null : Rule?.Value);
+
+    public async Task<bool> SaveAsync(SignatureDraft draft)
+    {
+        var id = draft.Id.Trim();
+        bool moved = draft.RuleMode && draft.Category?.Id != Group?.Value.Id;
+        bool saved = await Change(() => draft.Save(_library), draft.RuleMode ? Group?.Value.Id : id,
+            draft.RuleMode ? id : Rule?.Value.Id, moved ? $"Правило перенесено в «{draft.Category}»." : "Изменения сохранены.");
+        if (saved && !moved && (draft.RuleMode ? Rule?.Value.Id : Group?.Value.Id) != id)
+            Notice = "Изменения сохранены. Запись скрыта фильтром поиска.";
+        return saved;
+    }
+
+    public Task<bool> ToggleAsync()
+    {
+        if (Rule?.Value is not { } rule) return Task.FromResult(false);
+        var revision = _index.Catalog.Revision;
+        return Change(() => _library.Save(revision, null, rule with { Enabled = !rule.Enabled }),
+            rule.CategoryId, rule.Id, rule.Enabled ? "Правило отключено." : "Правило включено.");
+    }
+
+    private string RemovalText(bool category) => category && Group is { } g
+        ? $"Удалить категорию «{g.Name}»?\n\nСвязанных правил: {g.Rules.Length}. " +
+          (g.Rules.Length > 0 ? "Все они также будут удалены из действующего справочника. " : "") +
+          "Сохранённые запуски и их результаты останутся в истории."
+        : $"Удалить правило «{Rule?.Value.Id}» из категории «{Group?.Name}»?\n\nВ новых запусках оно больше не используется. История сохраняется.";
+
+    public async Task<bool> DeleteAsync(bool category, Func<string, Task<bool>> confirm)
+    {
+        if (Busy || Group == null || (!category && Rule == null)) return false;
+        var revision = _index.Catalog.Revision;
+        var id = Group.Value.Id;
+        var rule = Rule?.Value.Id;
+        var prompt = RemovalText(category);
+        if (category)
+        {
+            Busy = true;
+            Notice = "Проверка связей с моделями…";
+            try { await Task.Run(() => _library.CheckCategoryRemoval(id)); }
+            catch (InvalidDataException ex) { Notice = ex.Message; return false; }
+            catch { Notice = "Не удалось проверить связи с моделями. Удаление отменено."; return false; }
+            finally { Busy = false; }
+        }
+        Notice = "";
+        if (!await confirm(prompt)) return false;
+        return await (category
+            ? Change(() => _library.DeleteCategory(revision, id), null, null, "Категория удалена.")
+            : Change(() => _library.DeleteRule(revision, rule!), id, null, "Правило удалено."));
+    }
+
+    private async Task<bool> Change(Func<RuleSet> save, string? groupId, string? ruleId, string success)
+    {
+        if (Busy) return false;
+        Busy = true;
+        Notice = "Сохранение редакции…";
+        try
+        {
+            _index = await Task.Run(() => new Index(save()));
+            FilterGroups(groupId, ruleId);
             OnPropertyChanged(nameof(Revision));
-            Current = Entries.FirstOrDefault(x => x.Id == id);
-            Fill();
-            Notice = "Сохранено в новой редакции.";
+            Notice = success;
+            return true;
         }
         catch (InvalidDataException ex) { Notice = ex.Message; }
         catch { Notice = "Не удалось записать редакцию. Проверьте доступ к базе правил."; }
+        finally { Busy = false; }
+        return false;
     }
 }

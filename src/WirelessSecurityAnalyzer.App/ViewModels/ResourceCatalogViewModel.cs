@@ -186,7 +186,7 @@ public sealed partial class ResourceCatalogViewModel(IEnumerable<IResourceCatalo
         SelectedEntry = null;
         Status = "Читается список объектов…";
         Counts = "";
-        void UpdateCounts() => Counts = $"Папок: {folderCount:N0} · файлов: {fileCount:N0} · ссылок: {linkCount:N0}";
+        void UpdateCounts() => Counts = $"Папок: {folderCount:N0}, файлов: {fileCount:N0}, ссылок: {linkCount:N0}";
 
         void Flush()
         {
@@ -268,10 +268,10 @@ public sealed partial class ResourceCatalogViewModel(IEnumerable<IResourceCatalo
         if (generation != _generation) return;
         Status = summary;
         if (isFtp && !ftpListingComplete && Counts.Length > 0)
-            Counts = "Получено частично · " + Counts;
+            Counts = "Получено частично, " + Counts;
         if (isFtp && folders.Length == 0)
         {
-            _ftpRootSummaries[Key(endpoint)] = "Корневой каталог · " + (ftpListingComplete ? Counts : summary);
+            _ftpRootSummaries[Key(endpoint)] = "Корневой каталог, " + (ftpListingComplete ? Counts : summary);
             SummaryChanged?.Invoke();
         }
     }

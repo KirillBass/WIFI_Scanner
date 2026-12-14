@@ -69,8 +69,8 @@ public sealed partial class ChannelsViewModel : WifiViewModelBase
 
             var summary = $"Обнаружено точек доступа: {BssCount}";
             if (PreferredChannel is not null) summary += "   |   " + RecommendationText;
-            if (IsRefreshCancelled) return summary + " · предыдущий снимок (обновление отменено)";
-            return HasError || IsBusy ? summary + " · предыдущий снимок" : summary;
+            if (IsRefreshCancelled) return summary + ", предыдущий снимок (обновление отменено)";
+            return HasError || IsBusy ? summary + ", предыдущий снимок" : summary;
         }
     }
     public string AnalysisResultText => PreferredChannel is { } channel
@@ -186,7 +186,7 @@ public sealed partial class ChannelsViewModel : WifiViewModelBase
             Analysis = _scanSnapshot is null ? null : _analyzer.Analyze(_scanSnapshot.AccessPoints, SelectedBand, _options);
             Channels = Analysis is null ? [] : Array.AsReadOnly(Analysis.Channels.Select(r => new ChannelRowViewModel(r)).ToArray());
             StatusText = !HasAnalysis ? EmptyText : Channels.Count == 0 ? "Для диапазона не настроены каналы-кандидаты." :
-                $"BSS в диапазоне: {BssCount} · каналов-кандидатов: {Channels.Count}";
+                $"BSS в диапазоне: {BssCount}, каналов-кандидатов: {Channels.Count}";
             if (Analysis is { } a)
             {
                 Logger.Debug("Channel analysis: band {Band}, snapshot BSS {TotalBssCount}, valid band BSS {BandBssCount}, candidates {CandidateCount}, recommendation {Channel}, score {Score}",

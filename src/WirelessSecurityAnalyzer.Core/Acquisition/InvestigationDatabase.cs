@@ -16,7 +16,7 @@ public sealed class DatabaseTable
     public string Name { get; }
     public string Title { get; }
     public IReadOnlyList<DatabaseField> Fields { get; }
-    public override string ToString() => $"{Title} · {Name}";
+    public override string ToString() => $"{Title} ({Name})";
 
     public static IReadOnlyList<DatabaseTable> All { get; } = Array.AsReadOnly<DatabaseTable>(
     [

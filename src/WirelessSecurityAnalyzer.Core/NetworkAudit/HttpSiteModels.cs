@@ -42,8 +42,8 @@ public sealed record HttpSiteResult(Guid SessionId, Guid AuditId, IPAddress Addr
     public static string RedactAddress(Uri url) => new UriBuilder(url) { UserName = "", Password = "", Query = "", Fragment = "" }
         .Uri.GetLeftPart(UriPartial.Path) + (url.Query.Length > 0 ? "?[параметры скрыты]" : "");
     public string DisplayUrl => RedactAddress(StartUrl ?? Origin);
-    public string Summary => $"{StateText} · {DisplayUrl} · страниц: {Pages.Count}";
-    public string Details => $"{StateText}{(IsPartial ? " · результат неполный" : "")}\n{Url}\nHTTP стартовой страницы: {StatusCode?.ToString() ?? "не запрашивалась / ответ не получен"} · {ContentType}\n{Title}\n{Message}\n{Evidence}\nЗапросов: {RequestsChecked}; HTML-страниц: {Pages.Count}\nИсточник: {DiscoverySource}; исходная служба: {OriginalService}\n" +
+    public string Summary => $"{StateText}, {DisplayUrl}, страниц: {Pages.Count}";
+    public string Details => $"{StateText}{(IsPartial ? ", результат неполный" : "")}\n{Url}\nHTTP стартовой страницы: {StatusCode?.ToString() ?? "не запрашивалась / ответ не получен"}, {ContentType}\n{Title}\n{Message}\n{Evidence}\nЗапросов: {RequestsChecked}; HTML-страниц: {Pages.Count}\nИсточник: {DiscoverySource}; исходная служба: {OriginalService}\n" +
         (ExternalLinks.Count == 0 ? "" : "Ссылки за пределами обхода (не запрашивались):\n" + string.Join("\n", ExternalLinks));
 }
 

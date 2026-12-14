@@ -155,7 +155,7 @@ internal sealed partial class ResourceRepository
                 while (r.Read())
                 {
                     var state = ObservedState(Enum.Parse<RunState>(r.GetString(2)));
-                    history.Add(new(r.GetInt64(0), $"№ {r.GetInt64(0)} · {r.GetDateTimeOffset(1).ToLocalTime():dd.MM HH:mm:ss} · {AnalysisLabels.State(state)}"));
+                    history.Add(new(r.GetInt64(0), $"№ {r.GetInt64(0)}, {r.GetDateTimeOffset(1).ToLocalTime():dd.MM HH:mm:ss}, {AnalysisLabels.State(state)}"));
                 }
             if (run > 0 && history.Any(h => h.Id == run))
             {
@@ -227,7 +227,9 @@ internal sealed partial class ResourceRepository
             var ml = Method(selection.Ml, needs.Item2);
             if (sign == Coverage.Pending || ml == Coverage.Pending) work.Add(new(0, stamp, sign, ml));
         }
-        if (work.Count == 0) throw new MaterialException("Нет материалов для выбранных методов и области.");
+        if (selection.Scope == Scope.Marked && fixedIds != null && work.Count != fixedIds.Count)
+            throw new MaterialException("Список доступных материалов изменился. Обновите исследование и проверьте отметки.");
+        if (work.Count == 0) throw new MaterialException("Нет доступных материалов для анализа.");
         using var tx = _db.BeginTransaction();
         using var cmd = Command("""
             INSERT INTO AnalysisRuns(InvestigationId,Name,Network,Started,State,Parameters,Setup)

@@ -20,11 +20,11 @@ public sealed class AccessPointRowViewModel(WifiAccessPoint accessPoint) : ViewM
         $"Group: {WifiDisplayFormatter.Cipher(_accessPoint.Security.GroupCipher)}\n" +
         $"PMF: {WifiDisplayFormatter.ManagementFrameProtection(_accessPoint.Security)}\n" +
         $"Источник: {WifiDisplayFormatter.Source(_accessPoint.Security.Source)}";
-    public string Details => $"SSID: {Ssid} · MAC-адрес: {Bssid} · Вендор: {Vendor}\n" +
-        $"RSSI: {RssiDbm} dBm · Link Quality: {LinkQuality}% · Канал: {Channel} · {Band} · {Frequency}\n" +
-        $"Стандарт: {WifiStandard} · Безопасность: {Security} · Аутентификация: {WifiDisplayFormatter.Authentication(_accessPoint.Security.Authentication)}\n" +
-        $"Pairwise: {WifiDisplayFormatter.PairwiseCiphers(_accessPoint.Security)} · Group: {WifiDisplayFormatter.Cipher(_accessPoint.Security.GroupCipher)} · PMF: {WifiDisplayFormatter.ManagementFrameProtection(_accessPoint.Security)}\n" +
-        $"Источник защиты: {WifiDisplayFormatter.Source(_accessPoint.Security.Source)} · Обнаружена: {LastSeen}";
+    public string Details => $"SSID: {Ssid}, MAC-адрес: {Bssid}, Вендор: {Vendor}\n" +
+        $"RSSI: {RssiDbm} dBm, Link Quality: {LinkQuality}%, Канал: {Channel}, {Band}, {Frequency}\n" +
+        $"Стандарт: {WifiStandard}, Безопасность: {Security}, Аутентификация: {WifiDisplayFormatter.Authentication(_accessPoint.Security.Authentication)}\n" +
+        $"Pairwise: {WifiDisplayFormatter.PairwiseCiphers(_accessPoint.Security)}, Group: {WifiDisplayFormatter.Cipher(_accessPoint.Security.GroupCipher)}, PMF: {WifiDisplayFormatter.ManagementFrameProtection(_accessPoint.Security)}\n" +
+        $"Источник защиты: {WifiDisplayFormatter.Source(_accessPoint.Security.Source)}, Обнаружена: {LastSeen}";
     public string DisplayName => $"{Ssid} | {Bssid} | канал {Channel} | {RssiDbm} dBm";
     public int RssiDbm => _accessPoint.RssiDbm;
     public uint LinkQuality => _accessPoint.LinkQuality;

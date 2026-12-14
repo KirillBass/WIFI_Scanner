@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using WirelessSecurityAnalyzer.App.Services;
 using WirelessSecurityAnalyzer.Core.Acquisition;
+using WirelessSecurityAnalyzer.Core.Content;
 using WirelessSecurityAnalyzer.Core.NetworkAudit;
 
 namespace WirelessSecurityAnalyzer.App.ViewModels;
@@ -17,7 +18,7 @@ public sealed partial class MaterialChoice(Material material, Action changed) : 
 public sealed record ArchiveRow(StoredMaterial File)
 {
     public string Name => File.Name;
-    public string Source => $"{File.Protocol} · {File.Address}:{File.Port}";
+    public string Source => $"{File.Protocol}, {File.Address}:{File.Port}";
     public string State => File.Status switch
     {
         "Saved" => "Сохранён", "Missing" => "Нет файла", "Changed" => "Изменён",
@@ -34,8 +35,8 @@ public sealed record ArchiveRow(StoredMaterial File)
     public string Description => string.Join("\n", new[]
     {
         File.RemotePath, File.RelativePath, Time("Получен", File.Acquired), Time("Изменён", File.Modified),
-        File.Size is long size ? $"{size:N0} Б · {File.MediaType}" : File.MediaType,
-        File.Hash.Length == 0 ? "" : $"SHA-256 · {File.Hash}", File.Problem, File.PreparationMessage
+        File.Size is long size ? $"{size:N0} Б, {File.MediaType}" : File.MediaType,
+        File.Hash.Length == 0 ? "" : $"SHA-256 {File.Hash}", File.Problem, File.PreparationMessage
     }.Where(s => s.Length > 0));
 
     private static string Time(string title, string date) => DateTimeOffset.TryParse(date, out var value)
@@ -72,7 +73,7 @@ public sealed partial class InvestigationViewModel : ViewModelBase
 
     public IReadOnlyList<HttpPage> Pages { get; }
     public bool HasPages => Pages.Count > 0;
-    public string SourceName => _source == null ? "" : $"{_source.Protocol} · {_source.Endpoint.Address}:{_source.Endpoint.Port} · " +
+    public string SourceName => _source == null ? "" : $"{_source.Protocol}, {_source.Endpoint.Address}:{_source.Endpoint.Port}, " +
         (_source.Protocol == "HTTP" ? "Страница и опубликованные ссылки" :
             _source.Protocol == "FTP" ? _source.Root.TrimEnd('/') + "/" + string.Join('/', _source.Folders) :
             _source.Root + (_source.Folders.Count == 0 ? "" : "\\" + string.Join('\\', _source.Folders)));
@@ -90,8 +91,8 @@ public sealed partial class InvestigationViewModel : ViewModelBase
             var total = selected.Sum(c => (decimal)(c.Item.Size ?? 0));
             var caption = $"Выбрано {selected.Length} из {Choices.Count}";
             if (selected.Length == 0) return caption;
-            if (unknown == selected.Length) return caption + " · размер неизвестен";
-            return caption + $" · {total:N0} Б" + (unknown == 0 ? "" : $" · без указания размера {unknown}");
+            if (unknown == selected.Length) return caption + ", размер неизвестен";
+            return caption + $", {total:N0} Б" + (unknown == 0 ? "" : $", без указания размера {unknown}");
         }
     }
 
@@ -182,8 +183,8 @@ public sealed partial class InvestigationViewModel : ViewModelBase
     private void Report(TransferProgress result)
     {
         Message = result.Status;
-        Summary = $"Сохранено {result.Saved} · уже в архиве {result.Reused} · ошибок {result.Errors} · " +
-                  (result.PreparationIssues > 0 ? $"без полной подготовки {result.PreparationIssues} · " : "") +
+        Summary = $"Сохранено {result.Saved}, уже в архиве {result.Reused}, ошибок {result.Errors}, " +
+                  (result.PreparationIssues > 0 ? $"без полной подготовки {result.PreparationIssues}, " : "") +
             $"получено {result.Bytes:N0} Б";
         Percent = 100d * result.Processed / result.Total;
     }
@@ -218,12 +219,12 @@ public sealed partial class InvestigationViewModel : ViewModelBase
             Rows = archive.Materials.Select(item => new ArchiveRow(item)).ToArray();
             OnPropertyChanged(nameof(Rows));
             var issues = Rows.Count(x => !x.File.Available);
-            Header = $"{archive.Name} · {archive.Network} · материалов {Rows.Count}" +
-                (archive.State switch { "Running" => " · запись прервана", "Partial" => " · есть неполные результаты",
-                    "Cancelled" => " · выгрузка остановлена", _ => "" }) +
-                (issues > 0 ? $" · недоступно {issues}" : "") +
-                (archive.Unfinished > 0 ? $" · незавершённых файлов {archive.Unfinished}" : "") +
-                (archive.Untracked > 0 ? $" · файлов вне базы {archive.Untracked}" : "");
+            Header = $"{archive.Name}, {AnalysisLabels.Fields(archive.Network)}, материалов {Rows.Count}" +
+                (archive.State switch { "Running" => ", запись прервана", "Partial" => ", есть неполные результаты",
+                    "Cancelled" => ", выгрузка остановлена", _ => "" }) +
+                (issues > 0 ? $", недоступно {issues}" : "") +
+                (archive.Unfinished > 0 ? $", незавершённых файлов {archive.Unfinished}" : "") +
+                (archive.Untracked > 0 ? $", файлов вне базы {archive.Untracked}" : "");
             Selected = Rows.FirstOrDefault();
         }
         catch (OperationCanceledException) { Header = "Проверка остановлена."; }
@@ -249,7 +250,7 @@ public sealed partial class InvestigationViewModel : ViewModelBase
             var input = await _reader.ReadAsync(DirectoryPath, row.File.Id, cancel.Token);
             if (cancel.IsCancellationRequested || row != Selected) return;
             _text = input.Resource.Available ? input.Text : "";
-            Format = input.Resource.Available ? string.Join(" · ", new[] { input.Method, input.Format }.Where(x => x.Length > 0))
+            Format = input.Resource.Available ? string.Join(", ", new[] { input.Method, AnalysisLabels.Fields(input.Format) }.Where(x => x.Length > 0))
                 : input.Resource.Problem;
             ShowText(0);
         }
