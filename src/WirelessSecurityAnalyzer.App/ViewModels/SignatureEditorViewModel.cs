@@ -5,22 +5,23 @@ namespace WirelessSecurityAnalyzer.App.ViewModels;
 
 public sealed record SignatureGroup(Category Value, Signature[] Rules)
 {
-    public string Name => AnalysisLabels.Caption(Value.Name);
-    public string State => (Value.Enabled, Value.Demo) switch
-    {
-        (true, true) => "Демо", (true, false) => "Включена",
-        (false, true) => "Отключена, демо", _ => "Отключена"
-    };
+    public string Name => Value.DisplayName;
+    public string State => Value.Enabled ? "Включено" : "Отключено";
     public string Count => $"Правил {Rules.Length}";
-    public string Details => $"ID {Value.Id}, {State.ToLowerInvariant()}. Источник: {Value.Source}";
+    public string Details => $"ID {Value.Id}, {Count.ToLowerInvariant()}, {State.ToLowerInvariant()}" +
+        Note(Value.Source, Value.Demo);
+
+    internal static string Note(string source, bool demo) =>
+        string.IsNullOrWhiteSpace(source) || demo && source == "Демонстрационные примеры WSA"
+            ? "" : $". Примечание: {source}";
 }
 
 public sealed record RuleEntry(Signature Value)
 {
     public string Title => Value.Pattern.ReplaceLineEndings(" ");
     public string Type => SignatureDraft.Types[(int)Value.Kind];
-    public string State => (Value.Enabled ? "Включено" : "Отключено") + (Value.Demo ? ", демо" : "");
-    public string Details => $"ID {Value.Id}, источник: {Value.Source}";
+    public string State => Value.Enabled ? "Включено" : "Отключено";
+    public string Details => $"ID {Value.Id}" + SignatureGroup.Note(Value.Source, Value.Demo);
 }
 
 public sealed partial class SignatureEditorViewModel : ViewModelBase
@@ -39,7 +40,7 @@ public sealed partial class SignatureEditorViewModel : ViewModelBase
         public Index(RuleSet catalog)
         {
             Catalog = catalog;
-            var rules = catalog.Rules.ToLookup(r => r.CategoryId);
+            var rules = catalog.TextRules.ToLookup(r => r.CategoryId);
             Groups = catalog.Categories.Select(c => new SignatureGroup(c, rules[c.Id].ToArray())).ToArray();
             Active = catalog.Active.Count();
         }
@@ -61,7 +62,8 @@ public sealed partial class SignatureEditorViewModel : ViewModelBase
     public string ToggleLabel => Rule?.Value.Enabled == true ? "Отключить" : "Включить";
     public string EmptyGroups => Groups.Length != 0 ? "" : _index.Groups.Length == 0 ?
         "Создайте первую категорию." : "Категории не найдены.";
-    public string EmptyRules => Rules.Length != 0 || Group == null ? "" : Group.Rules.Length == 0 ?
+    public string EmptyRules => Group == null ? "Выберите категорию, чтобы увидеть её правила." :
+        Rules.Length != 0 ? "" : Group.Rules.Length == 0 ?
         "В этой категории пока нет правил." : "Подходящих правил в категории нет.";
 
     public SignatureEditorViewModel(ISignatureLibrary library, RuleSet catalog)
@@ -91,6 +93,7 @@ public sealed partial class SignatureEditorViewModel : ViewModelBase
             var text = CategoryFilter.Trim();
             Groups = text.Length == 0 ? _index.Groups : _index.Groups.Where(g =>
                 g.Name.Contains(text, StringComparison.OrdinalIgnoreCase) ||
+                g.Value.Source.Contains(text, StringComparison.OrdinalIgnoreCase) ||
                 g.Value.Id.Contains(text, StringComparison.OrdinalIgnoreCase)).ToArray();
             Group = Groups.FirstOrDefault(g => g.Value.Id == groupId) ?? Groups.FirstOrDefault();
         }
@@ -147,15 +150,6 @@ public sealed partial class SignatureEditorViewModel : ViewModelBase
         var id = Group.Value.Id;
         var rule = Rule?.Value.Id;
         var prompt = RemovalText(category);
-        if (category)
-        {
-            Busy = true;
-            Notice = "Проверка связей с моделями…";
-            try { await Task.Run(() => _library.CheckCategoryRemoval(id)); }
-            catch (InvalidDataException ex) { Notice = ex.Message; return false; }
-            catch { Notice = "Не удалось проверить связи с моделями. Удаление отменено."; return false; }
-            finally { Busy = false; }
-        }
         Notice = "";
         if (!await confirm(prompt)) return false;
         return await (category

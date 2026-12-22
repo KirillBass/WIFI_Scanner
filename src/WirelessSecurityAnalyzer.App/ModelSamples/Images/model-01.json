@@ -3,6 +3,7 @@
   "Version": "demo-1",
   "Input": "Images",
   "CategoryId": "demo.warm",
+  "CategoryName": "Тёплые цвета",
   "Hash": "1341c1b2b0afb77c9cb880baf0930f1c58dbe9f3e675e5ee8d1168466653a7b5",
   "Threshold": 0.49794695898890495,
   "ScoreType": "Probability",

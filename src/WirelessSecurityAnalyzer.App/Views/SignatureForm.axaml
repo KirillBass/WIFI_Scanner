@@ -1,7 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:WirelessSecurityAnalyzer.App.ViewModels"
         x:Class="WirelessSecurityAnalyzer.App.Views.SignatureForm" x:DataType="vm:SignatureDraft"
-        Title="{Binding Heading}" Width="620" Height="565" MinWidth="500" MinHeight="420" WindowStartupLocation="CenterOwner">
+        Title="{Binding Heading}" Width="620" Height="500" MinWidth="500" MinHeight="420" WindowStartupLocation="CenterOwner">
   <Grid RowDefinitions="*,Auto,Auto" RowSpacing="10" Margin="14">
     <ScrollViewer HorizontalScrollBarVisibility="Disabled">
       <StackPanel x:Name="Form" Spacing="6" Margin="0,0,10,0">
@@ -22,12 +22,11 @@
           <TextBlock Text="Минимум разных признаков" VerticalAlignment="Center" />
           <TextBox Text="{Binding Minimum,Mode=TwoWay}" MinWidth="65" />
         </StackPanel>
-        <TextBlock Text="Источник или основание" Classes="section" />
-        <TextBox Text="{Binding Source,Mode=TwoWay}" MaxLength="512" />
+        <TextBlock Text="Примечание" Classes="section" />
+        <TextBox Text="{Binding Source,Mode=TwoWay}" MaxLength="512" PlaceholderText="Необязательно" />
         <WrapPanel>
           <CheckBox Content="Включено" IsChecked="{Binding Enabled,Mode=TwoWay}" Margin="0,0,14,0" />
-          <CheckBox Content="Учитывать регистр" IsVisible="{Binding RuleMode}" IsEnabled="{Binding CanMatchCase}" IsChecked="{Binding MatchCase,Mode=TwoWay}" Margin="0,0,14,0" />
-          <CheckBox Content="Демонстрационный пример" IsChecked="{Binding Demo,Mode=TwoWay}" IsEnabled="{Binding CanChangeDemo}" />
+          <CheckBox Content="Учитывать регистр" IsVisible="{Binding RuleMode}" IsChecked="{Binding MatchCase,Mode=TwoWay}" />
         </WrapPanel>
       </StackPanel>
     </ScrollViewer>

@@ -3,6 +3,7 @@
   "Version": "demo-1",
   "Input": "Text",
   "CategoryId": "demo.space",
+  "CategoryName": "Космос",
   "Hash": "74df228b3634663161679b4b6dbbcc1931ed4c6cc4650671e993e03926f59678",
   "Threshold": 0.43429286777973175,
   "ScoreType": "Probability",

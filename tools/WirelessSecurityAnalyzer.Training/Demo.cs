@@ -48,6 +48,7 @@ internal static class Demo
             File.WriteAllBytes(Path.Combine(folder, file), data.ToArray());
             rows.Add(new("Images", i < 28 ? "train" : i < 38 ? "validation" : "test", "i" + i, file, warm ? [c] : []));
         }
-        return new("demo-1", "WSA · синтетические русские предложения и цветные мозаики, seed 1701", true, [.. rows]);
+        return new("demo-1", "WSA · синтетические русские предложения и цветные мозаики, seed 1701", true, [.. rows],
+            new() { [a] = "Космос", [b] = "Сад", [c] = "Тёплые цвета" });
     }
 }

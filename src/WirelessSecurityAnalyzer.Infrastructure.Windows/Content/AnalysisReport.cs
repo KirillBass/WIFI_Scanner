@@ -114,16 +114,14 @@ internal static class AnalysisReport
 
     private sealed class Counts
     {
-        public int Total, Flagged, Sign, Ml, Both, Agreed, Diverged;
-        public void Add(bool s, bool m, bool agree, bool diverge)
+        public int Total, Flagged, Sign, Ml, Both;
+        public void Add(bool s, bool m)
         {
             Total++;
             if (s || m) Flagged++;
             if (s) Sign++;
             if (m) Ml++;
             if (s && m) Both++;
-            if (agree) Agreed++;
-            if (diverge) Diverged++;
         }
     }
 
@@ -134,12 +132,23 @@ internal static class AnalysisReport
         var selection = run.Selection;
         var total = new Counts();
         var sources = new Dictionary<string, Counts>();
-        var cats = new Dictionary<string, Counts>();
+        var cats = new Dictionary<CategoryKey, Counts>();
         var states = new Dictionary<Coverage, int>();
         var handlers = new HashSet<int>();
         DateTimeOffset? first = null, last = null;
-        int rules = 0;
+        int rules = 0, agreed = 0, diverged = 0;
         long occurrences = 0;
+        CategoryKey SignatureKey(string category) => setup.Key(AnalysisMethod.Signatures, category);
+        CategoryKey ModelKey(string category) => setup.Key(AnalysisMethod.Ml, category);
+
+        // Only old runs used a common taxonomy. Do not compare IDs across methods in new runs.
+        (string[] Common, bool Different) LegacyComparison(ItemResult item)
+        {
+            if (setup.IndependentCategories || !item.Signatures.Positive || !item.Ml.Positive) return ([], false);
+            var sig = item.Signatures.Results.Where(a => a.Positive).Select(a => a.CategoryId).ToHashSet();
+            var ml = item.Ml.Results.Where(a => a.Positive).Select(a => a.CategoryId).ToHashSet();
+            return (sig.Intersect(ml).ToArray(), !sig.SetEquals(ml));
+        }
         foreach (var item in db.Items(run.Id, token))
         {
             var file = item.Input.File;
@@ -153,14 +162,17 @@ internal static class AnalysisReport
             if (!sources.TryGetValue(file.Protocol, out var source)) sources[file.Protocol] = source = new();
             var sign = item.Signatures;
             var ml = item.Ml;
-            var ids = item.PositiveIds;
-            total.Add(sign.Positive, ml.Positive, ids.Any(item.Agrees), item.Diverges);
-            source.Add(sign.Positive, ml.Positive, ids.Any(item.Agrees), item.Diverges);
-            foreach (string id in sign.Results.Concat(ml.Results).Select(r => r.CategoryId).Distinct())
+            total.Add(sign.Positive, ml.Positive);
+            source.Add(sign.Positive, ml.Positive);
+            var comparison = LegacyComparison(item);
+            if (comparison.Common.Length > 0) agreed++;
+            if (comparison.Different) diverged++;
+            var signatures = sign.Results.ToDictionary(r => SignatureKey(r.CategoryId), r => r.Positive);
+            var models = ml.Results.ToDictionary(r => ModelKey(r.CategoryId), r => r.Positive);
+            foreach (var key in signatures.Keys.Union(models.Keys))
             {
-                if (!cats.TryGetValue(id, out var count)) cats[id] = count = new();
-                count.Add(sign.Results.Any(x => x.CategoryId == id && x.Positive),
-                    ml.Results.Any(x => x.CategoryId == id && x.Positive), item.Agrees(id), false);
+                if (!cats.TryGetValue(key, out var count)) cats[key] = count = new();
+                count.Add(signatures.GetValueOrDefault(key), models.GetValueOrDefault(key));
             }
             var matches = sign.Results.SelectMany(r => r.Evidence);
             rules += matches.DistinctBy(x => x.RuleId).Count();
@@ -176,44 +188,54 @@ internal static class AnalysisReport
         P($"Источники {string.Join(", ", selection.Sources)}. Выбор материалов «{AnalysisLabels.ScopeName(selection.Scope)}».");
         P("Методы и условия", 2);
         P($"Версии обработки архива {string.Join(", ", handlers.Order())}. Смещения указаны от начала текста в единицах UTF-16.");
+        var enabled = setup.Rules.Categories.Where(c => c.Enabled).Select(c => c.Id).ToHashSet();
+        var active = setup.Rules.Rules.Where(s => s.Enabled && enabled.Contains(s.CategoryId) &&
+            (!setup.IndependentCategories || s.Kind != RuleKind.Sha256)).ToDictionary(s => s.Id);
         if (selection.Signatures)
         {
             P($"Сигнатуры, редакция {setup.Rules.Revision}, SHA-256 {setup.Rules.Hash}");
-            if (setup.Rules.Active.Any(x => x.Demo)) P("Использованы демонстрационные правила.");
+            if (active.Values.Any(x => x.Demo)) P("Использованы демонстрационные правила.");
         }
         if (selection.Ml)
         {
             P("В ML.NET использованы независимые бинарные модели. Для текста берётся максимальная оценка по фрагментам.");
             foreach (var model in setup.Models)
-                P($"{model.Input}, {AnalysisLabels.Caption(model.Name)}, {model.Version}, {setup.DisplayNameOf(model.CategoryId)}, " +
+                P($"{model.Input}, {AnalysisLabels.Caption(model.Name)}, {model.Version}, {setup.DisplayNameOf(ModelKey(model.CategoryId))} ({model.CategoryId}), " +
                     $"{model.ScoreType} ≥ {model.Threshold:G8}. {(model.Demo ? "Тестовая модель. " : "")}{AnalysisLabels.Caption(model.Source)}, SHA-256 {model.Hash}");
             foreach (var issue in setup.ModelIssues) P(AnalysisLabels.Fields(issue));
         }
-        var active = setup.Rules.Active.ToDictionary(s => s.Id);
         var ruleCategories = active.Values.Select(s => s.CategoryId).ToHashSet();
         foreach (var c in setup.Rules.Categories.Where(c => c.Enabled &&
             ((selection.Signatures && ruleCategories.Contains(c.Id)) ||
-             (selection.Ml && setup.Models.Any(m => m.CategoryId == c.Id)))))
-            P($"{c} ({c.Id}), {c.Description}, {c.Source}, {c.Updated:dd.MM.yyyy}");
+             (!setup.IndependentCategories && selection.Ml && setup.Models.Any(m => m.CategoryId == c.Id)))))
+            P($"{setup.DisplayNameOf(SignatureKey(c.Id))} ({c.Id}), {c.Description}" +
+                (string.IsNullOrWhiteSpace(c.Source) ? "" : $", примечание «{c.Source}»") + $", {c.Updated:dd.MM.yyyy}");
         P("Сводные результаты", 2);
         P($"Выбрано материалов {total.Total}. С признаками {total.Flagged}. Срабатываний правил по материалам {rules}, вхождений {occurrences}.");
         writer.WriteElement(Grid(["Состояние", "Материалов"], new[] { Coverage.Complete, Coverage.Partial, Coverage.Skipped,
             Coverage.Error, Coverage.Cancelled, Coverage.Pending }.Select(x => new[] { AnalysisLabels.Status(x), states.GetValueOrDefault(x).ToString() })));
-        P($"Признаки по сигнатурам у {total.Sign}, по ML.NET у {total.Ml}, обоими методами у {total.Both}. " +
-            $"Совпадение хотя бы одной категории у {total.Agreed}, различие наборов категорий у {total.Diverged}.");
-        static string[] Stats(string name, Counts c) => [name, $"{c.Total}", $"{c.Sign}", $"{c.Ml}", $"{c.Agreed}", $"{c.Flagged}"];
-        writer.WriteElement(Grid(["Источник", "Всего", "Правила", "ML.NET", "Согласие", "Отмечено"], sources.Select(x => Stats(x.Key, x.Value))));
+        P($"Признаки по сигнатурам у {total.Sign}, по ML.NET у {total.Ml}, обоими методами у {total.Both}.");
+        if (!setup.IndependentCategories)
+            P($"Совпадение хотя бы одной категории у {agreed}, различие наборов категорий у {diverged}.");
+        static string[] Stats(string name, Counts c) => [name, $"{c.Total}", $"{c.Sign}", $"{c.Ml}", $"{c.Both}", $"{c.Flagged}"];
+        writer.WriteElement(Grid(["Источник", "Всего", "Правила", "ML.NET", "Оба", "Отмечено"], sources.Select(x => Stats(x.Key, x.Value))));
         if (cats.Count > 0)
         {
             P("В строке категории каждый материал учитывается один раз. Один файл может иметь несколько категорий.");
-            writer.WriteElement(Grid(["Категория", "Охват", "Правила", "ML.NET", "Оба", "Отмечено"], cats.Select(x => Stats(setup.DisplayNameOf(x.Key), x.Value))));
+            if (setup.IndependentCategories)
+                writer.WriteElement(Grid(["Метод и категория", "Охват", "Отмечено"], cats.Select(x =>
+                    new[] { $"{setup.DisplayNameOf(x.Key)} ({x.Key.Id})", $"{x.Value.Total}", $"{x.Value.Flagged}" })));
+            else
+                writer.WriteElement(Grid(["Категория", "Охват", "Правила", "ML.NET", "Оба", "Отмечено"],
+                    cats.Select(x => Stats(setup.DisplayNameOf(x.Key), x.Value))));
         }
         P("Результаты по материалам", 2);
         if (total.Flagged == 0) P("Материалов с зарегистрированными срабатываниями нет.");
         foreach (var item in db.Items(run.Id, token))
         {
             var f = item.Input.File;
-            P($"№ {f.Id}, {f.Name}, {AnalysisLabels.Outcome(item)}", 3);
+            var comparison = LegacyComparison(item);
+            P($"№ {f.Id}, {f.Name}, {AnalysisLabels.Outcome(item, comparison.Different)}", 3);
             var remote = Uri.TryCreate(f.RemotePath, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "ftp" or "https"
                 ? HttpSiteResult.RedactAddress(uri) : f.RemotePath;
             P($"{f.Protocol}, {f.Address}:{f.Port}, {remote}");
@@ -224,20 +246,21 @@ internal static class AnalysisReport
               $"ML.NET ({AnalysisLabels.Status(item.Ml.State)}) {item.Ml.Note}");
             foreach (var a in item.Signatures.Results.Where(x => x.Positive))
             foreach (var e in a.Evidence)
-                P($"{setup.DisplayNameOf(a.CategoryId)}, {e.RuleId} (ред. {e.Revision}), " +
-                    (active.TryGetValue(e.RuleId, out var rule) ? $"основание «{rule.Source}», " : "") +
+                P($"{setup.DisplayNameOf(SignatureKey(a.CategoryId))}, {e.RuleId} (ред. {e.Revision}), " +
+                    (active.TryGetValue(e.RuleId, out var rule) && !string.IsNullOrWhiteSpace(rule.Source)
+                        ? $"примечание «{rule.Source}», " : "") +
                     $"вхождений {e.Count}" +
                     (e.Offset < 0 ? ", совпадение SHA-256" : $", первое с позиции {e.Offset}, длина {e.Length}, «{e.Fragment}»"));
             foreach (var a in item.Ml.Results)
-                P($"{setup.DisplayNameOf(a.CategoryId)}, {AnalysisLabels.Fields(a.Model)}, {a.ScoreType} {a.Score:G8}, порог {a.Threshold:G8}, " +
+                P($"{setup.DisplayNameOf(ModelKey(a.CategoryId))}, {AnalysisLabels.Fields(a.Model)}, {a.ScoreType} {a.Score:G8}, порог {a.Threshold:G8}, " +
                     (a.Positive ? "порог достигнут" : "ниже порога"));
-            if (item.Diverges) P("Наборы отмеченных категорий у двух методов различаются.");
-            foreach (string id in item.PositiveIds.Where(item.Agrees))
-                P($"Оба метода отметили категорию «{setup.DisplayNameOf(id)}».");
-            foreach (string id in item.PositiveIds)
+            if (comparison.Different) P("Наборы отмеченных категорий у двух методов различаются.");
+            foreach (string id in comparison.Common)
+                P($"Оба метода отметили категорию «{setup.DisplayNameOf(SignatureKey(id))}».");
+            foreach (var key in item.PositiveCategories(setup))
             {
-                var review = item.Reviews.FirstOrDefault(x => x.CategoryId == id);
-                P($"Решение специалиста по категории «{setup.DisplayNameOf(id)}», {AnalysisLabels.Verdict(review?.Verdict ?? Review.Pending)}" +
+                var review = item.Reviews.FirstOrDefault(x => x.Category == key);
+                P($"Решение специалиста по категории «{setup.DisplayNameOf(key)}», {AnalysisLabels.Verdict(review?.Verdict ?? Review.Pending)}" +
                     (review == null ? "" : $", {review.Time.ToLocalTime():dd.MM.yyyy HH:mm zzz}. {review.Comment}"));
             }
         }

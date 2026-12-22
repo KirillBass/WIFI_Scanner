@@ -54,15 +54,9 @@ public partial class ContentAnalysisView : UserControl
         {
             foreach (var m in setup.Models)
                 text.AppendLine().AppendLine($"{AnalysisLabels.Caption(m.Name)}, {m.Version}, {(m.Demo ? "Тестовая модель" : "Готова")}")
-                    .AppendLine($"{setup.DisplayNameOf(m.CategoryId)}, {m.Input}, {m.ScoreType} ≥ {m.Threshold:G8}")
+                    .AppendLine($"{m.CategoryTitle} ({m.CategoryId}), {m.Input}, {m.ScoreType} ≥ {m.Threshold:G8}")
                     .AppendLine(AnalysisLabels.Caption(m.Source)).AppendLine(AnalysisLabels.Fields(m.Metrics)).AppendLine($"SHA-256 {m.Hash}");
             foreach (var issue in setup.ModelIssues) text.AppendLine().AppendLine(AnalysisLabels.Fields(issue));
-            foreach (var category in setup.Rules.Categories.Where(c => c.Enabled))
-            {
-                var kinds = setup.Models.Where(x => x.CategoryId == category.Id).Select(x => x.Input);
-                var missing = new[] { "Text", "Images" }.Except(kinds).ToArray();
-                if (missing.Length != 0) text.AppendLine($"{category}, нет модели для {string.Join(", ", missing)}");
-            }
         }
         else text.AppendLine("Нет доступного набора моделей.");
         var window = new Window

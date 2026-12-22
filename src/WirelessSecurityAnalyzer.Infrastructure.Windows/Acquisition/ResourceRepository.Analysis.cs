@@ -160,6 +160,7 @@ internal sealed partial class ResourceRepository
             if (run > 0 && history.Any(h => h.Id == run))
             {
                 header = GetRun(run);
+                var legacyLabels = LegacyLabels(header, token);
                 using var query = Command("""
                     SELECT ResourceId,Name,Source,Id,SignLabel,MlLabel,Categories,Outcome,Status,SignState,MlState
                     FROM AnalysisRunItems WHERE RunId=$id ORDER BY Id
@@ -171,12 +172,38 @@ internal sealed partial class ResourceRepository
                     string Label(int label, int state) => r.GetString(label).Length > 0 ? r.GetString(label) :
                         header.State == RunState.Interrupted && r.GetString(state) == "Pending" ? "Не завершено" :
                         AnalysisLabels.Status(Enum.Parse<Coverage>(r.GetString(state)));
-                    results.Add(new(r.GetInt64(0), r.GetString(1), r.GetString(2), r.GetInt64(3), Label(4, 9),
-                        Label(5, 10), r.GetString(6), Label(7, 8), r.GetString(6).Length > 0, Enum.Parse<Coverage>(r.GetString(8))));
+                    var itemId = r.GetInt64(3);
+                    var labels = legacyLabels.GetValueOrDefault(itemId) ?? r.GetString(6);
+                    results.Add(new(r.GetInt64(0), r.GetString(1), r.GetString(2), itemId, Label(4, 9),
+                        Label(5, 10), labels, Label(7, 8), labels.Length > 0, Enum.Parse<Coverage>(r.GetString(8))));
                 }
             }
         }
         return new(study, [.. files], [.. history], [.. results], header?.State, header?.Setup, header?.Selection);
+    }
+
+    // Older rows contain a comma-separated caption. Resolve the original IDs in one query
+    // rather than rewriting the database or replacing text inside user-defined names.
+    private Dictionary<long, string> LegacyLabels(RunHeader run, CancellationToken token)
+    {
+        var categories = run.Setup.Rules.Categories;
+        if (run.Setup.IndependentCategories || !categories.Any(c => c.Name != c.DisplayName)) return [];
+        var names = categories.ToDictionary(c => c.Id, c => c.DisplayName);
+        using var cmd = Command("""
+            SELECT r.ItemId, r.CategoryId FROM AnalysisRunItems i JOIN AnalysisResults r ON i.Id=r.ItemId
+            WHERE i.RunId=$run AND r.Positive=1 GROUP BY r.ItemId,r.CategoryId ORDER BY min(r.Id)
+            """, null, ("run", run.Id));
+        using var reader = cmd.ExecuteReader();
+        var labels = new Dictionary<long, List<string>>();
+        while (reader.Read())
+        {
+            token.ThrowIfCancellationRequested();
+            var item = reader.GetInt64(0);
+            var id = reader.GetString(1);
+            if (!labels.TryGetValue(item, out var list)) labels[item] = list = [];
+            list.Add(names.GetValueOrDefault(id, id));
+        }
+        return labels.ToDictionary(x => x.Key, x => string.Join(", ", x.Value));
     }
 
     private RunState ObservedState(RunState state)
@@ -208,6 +235,8 @@ internal sealed partial class ResourceRepository
     public sealed record Work(long Id, InputStamp Stamp, Coverage Sign, Coverage Ml);
     public (long Id, List<Work> Items) Start(Selection selection, AnalysisSetup setup, CancellationToken token)
     {
+        var ruleVersion = selection.Signatures ? setup.RuleVersion : "";
+        var modelVersion = selection.Ml ? setup.ModelVersion : "";
         var fixedIds = selection.FixedIds?.ToHashSet();
         var marked = selection.Marked.ToHashSet();
         var work = new List<Work>();
@@ -221,7 +250,7 @@ internal sealed partial class ResourceRepository
             if (selection.Scope == Scope.Marked && !marked.Contains(file.Id)) continue;
             var stamp = Stamp(file);
             var needs = selection.Scope == Scope.New
-                ? Needs(file.Id, Key(stamp, setup.RuleVersion), Key(stamp, setup.ModelVersion)) : (true, true);
+                ? Needs(file.Id, Key(stamp, ruleVersion), Key(stamp, modelVersion)) : (true, true);
             Coverage Method(bool selected, bool needed) => !selected ? Coverage.Off : needed ? Coverage.Pending : Coverage.Current;
             var sign = Method(selection.Signatures, needs.Item1);
             var ml = Method(selection.Ml, needs.Item2);
@@ -235,7 +264,9 @@ internal sealed partial class ResourceRepository
             INSERT INTO AnalysisRuns(InvestigationId,Name,Network,Started,State,Parameters,Setup)
             VALUES($study,$name,$network,$now,'Running',$selection,$setup) RETURNING Id
             """, tx, ("study", study), ("name", header.Name), ("network", header.Network), ("now", DateTimeOffset.UtcNow),
-            ("selection", JsonSerializer.Serialize(selection with { Directory = "", FixedIds = null })), ("setup", JsonSerializer.Serialize(setup)));
+            ("selection", JsonSerializer.Serialize(selection with
+                { Directory = "", FixedIds = null, RuleVersion = ruleVersion, ModelVersion = modelVersion })),
+            ("setup", JsonSerializer.Serialize(setup)));
         long run = (long)cmd.ExecuteScalar()!;
         for (int i = 0; i < work.Count; i++)
         {
@@ -247,7 +278,8 @@ internal sealed partial class ResourceRepository
                 VALUES($run,$id,$name,$protocol,$input,$s,$m,$sk,$mk) RETURNING Id
                 """, tx, ("run", run), ("id", file.Id), ("name", file.Name), ("protocol", file.Protocol),
                 ("input", JsonSerializer.Serialize(job.Stamp)), ("s", job.Sign.ToString()), ("m", job.Ml.ToString()),
-                ("sk", Key(job.Stamp, setup.RuleVersion)), ("mk", Key(job.Stamp, setup.ModelVersion)));
+                ("sk", selection.Signatures ? Key(job.Stamp, ruleVersion) : ""),
+                ("mk", selection.Ml ? Key(job.Stamp, modelVersion) : ""));
             work[i] = job with { Id = (long)insert.ExecuteScalar()! };
         }
         tx.Commit();
@@ -268,7 +300,7 @@ internal sealed partial class ResourceRepository
               WHERE Id=$id AND Status='Pending'
             """, tx, ("status", item.State.ToString()), ("s", s.State.ToString()), ("m", m.State.ToString()),
             ("sn", s.Note), ("mn", m.Note), ("integrity", item.Integrity), ("prep", item.Preparation),
-            ("categories", string.Join(", ", item.PositiveIds.Select(setup.NameOf))),
+            ("categories", string.Join(", ", item.PositiveCategories(setup).Select(setup.DisplayNameOf))),
             ("sl", AnalysisLabels.Method(s, false)), ("ml", AnalysisLabels.Method(m, true)),
             ("outcome", AnalysisLabels.Outcome(item)), ("id", item.ItemId)) != 1) throw new InvalidDataException();
         foreach (var (method, result) in new[] { ("Signatures", s), ("ML.NET", m) })

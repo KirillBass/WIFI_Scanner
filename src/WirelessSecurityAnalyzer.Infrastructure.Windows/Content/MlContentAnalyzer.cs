@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.ML;
 using WirelessSecurityAnalyzer.Core.Content;
 using WirelessSecurityAnalyzer.Infrastructure.Windows.Acquisition;
@@ -10,7 +11,9 @@ namespace WirelessSecurityAnalyzer.Infrastructure.Windows.Content;
 public sealed class MlContentAnalyzer : IDisposable
 {
     private readonly Dictionary<ModelInfo, PredictionEngine<ModelInput, ModelOutput>> _engines = [];
-    public AnalysisSetup Setup { get; }
+    public ModelInfo[] Models { get; }
+    public string[] ModelIssues { get; }
+    public string ModelVersion { get; }
 
     public static string ModelDirectory
     {
@@ -21,7 +24,10 @@ public sealed class MlContentAnalyzer : IDisposable
         }
     }
 
-    public MlContentAnalyzer(string directory, RuleSet rules)
+    public static bool ValidCategoryId(string? id) =>
+        id != null && Regex.IsMatch(id, @"\A[A-Za-z0-9._-]{1,80}\z");
+
+    public MlContentAnalyzer(string directory)
     {
         var issues = new List<string>();
         var context = new MLContext(seed: 1701);
@@ -40,17 +46,15 @@ public sealed class MlContentAnalyzer : IDisposable
                         StoragePaths.Root(manifest);
                         if (new FileInfo(manifest).Length > 1024 * 1024) throw new InvalidDataException();
                         var model = JsonSerializer.Deserialize<ModelInfo>(File.ReadAllText(manifest)) ?? throw new InvalidDataException();
-                        if (!rules.Categories.Any(c => c.Enabled && c.Id == model.CategoryId))
-                        {
-                            issues.Add($"{title} · {model.CategoryId} · нет активной категории");
-                            continue;
-                        }
+                        if (!ValidCategoryId(model.CategoryId)) throw new InvalidDataException();
+                        if (string.IsNullOrWhiteSpace(model.Name)) model = model with { Name = model.CategoryId };
                         if (model.Input != kind || model.Library != ModelInput.Library || model.ScoreType != "Probability" ||
                             model.Schema != (kind == "Text" ? ModelInput.TextSchema : ModelInput.ImageSchema) ||
                             string.IsNullOrWhiteSpace(model.Source) || string.IsNullOrWhiteSpace(model.Version) ||
                             string.IsNullOrWhiteSpace(model.Training) || string.IsNullOrWhiteSpace(model.Metrics) ||
                             !double.IsFinite(model.Threshold) || model.Threshold is < 0 or > 1 ||
-                            _engines.Keys.Any(x => x.Input == kind && x.CategoryId == model.CategoryId))
+                            _engines.Keys.Any(x => x.CategoryId == model.CategoryId &&
+                                (x.Input == kind || x.CategoryTitle != model.CategoryTitle)))
                             throw new InvalidDataException();
                         var path = StoragePaths.Root(Path.ChangeExtension(manifest, ".zip"));
                         using var stream = File.OpenRead(path);
@@ -83,8 +87,9 @@ public sealed class MlContentAnalyzer : IDisposable
             catch (UnauthorizedAccessException) { issues.Add($"{title} · нет доступа"); }
             if (!_engines.Keys.Any(x => x.Input == kind)) issues.Add($"{title} · модель отсутствует");
         }
-        var models = _engines.Keys.ToArray();
-        Setup = new(rules, models, [.. issues], StoragePaths.Digest(JsonSerializer.Serialize(new { models, issues })));
+        Models = _engines.Keys.ToArray();
+        ModelIssues = [.. issues];
+        ModelVersion = StoragePaths.Digest(JsonSerializer.Serialize(new { models = Models, issues }));
     }
 
     private static double Check(float p) => float.IsFinite(p) && p is >= 0 and <= 1 ? p : throw new InvalidDataException();
@@ -119,7 +124,7 @@ public sealed class MlContentAnalyzer : IDisposable
             catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException)) { errors++; }
         }
         if (results.Count == 0) return MethodResult.Empty(Coverage.Error, "Ошибка вычисления модели.");
-        var limited = Setup.ModelIssues.Any(issue => issue.StartsWith(image == null ? "Текст" : "Изображения", StringComparison.Ordinal));
+        var limited = ModelIssues.Any(issue => issue.StartsWith(image == null ? "Текст" : "Изображения", StringComparison.Ordinal));
         return new(partial || limited || errors > 0 ? Coverage.Partial : Coverage.Complete,
             (partial ? "Извлечена часть текста. " : "") + (limited || errors > 0 ? "Охвачена часть моделей." : ""), [.. results]);
     }

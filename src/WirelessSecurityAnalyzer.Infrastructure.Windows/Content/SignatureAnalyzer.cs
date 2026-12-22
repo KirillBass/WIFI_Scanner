@@ -34,28 +34,19 @@ public sealed class SignatureAnalyzer
     public static string Key(Signature rule)
     {
         var expressions = Compile(rule).Select(x => x.ToString()).Order(StringComparer.Ordinal);
-        string value = rule.Kind switch
-        {
-            RuleKind.Sha256 => rule.Pattern.ToUpperInvariant(),
-            RuleKind.Regex => rule.Pattern,
-            _ => string.Join("\n", expressions)
-        };
+        string value = rule.Kind == RuleKind.Regex ? rule.Pattern : string.Join("\n", expressions);
         if (!rule.MatchCase && rule.Kind != RuleKind.Regex) value = value.ToUpperInvariant();
         return $"{rule.CategoryId}|{rule.Kind}|{rule.MatchCase}|{rule.Minimum}|{value}";
     }
 
     private static Regex[] Compile(Signature r)
     {
-        if (string.IsNullOrWhiteSpace(r.Pattern) || r.Pattern.Length > 4096 || !Enum.IsDefined(r.Kind))
+        if (r.Kind is not (RuleKind.Word or RuleKind.Phrase or RuleKind.Regex or RuleKind.Combination))
+            throw new InvalidDataException("Выберите допустимый тип правила.");
+        if (string.IsNullOrWhiteSpace(r.Pattern) || r.Pattern.Length > 4096)
             throw new InvalidDataException("Укажите выражение до 4096 символов.");
         if (r.Kind != RuleKind.Combination && r.Minimum != 1)
             throw new InvalidDataException("Минимум признаков применяется только к комбинации.");
-        if (r.Kind == RuleKind.Sha256)
-        {
-            if (!Regex.IsMatch(r.Pattern, @"\A[0-9a-fA-F]{64}\z") || r.MatchCase)
-                throw new InvalidDataException("SHA-256 содержит 64 шестнадцатеричных символа. Отключите учёт регистра.");
-            return [];
-        }
         var flags = RegexOptions.CultureInvariant | (r.MatchCase ? RegexOptions.None : RegexOptions.IgnoreCase);
         if (r.Kind == RuleKind.Regex)
         {
@@ -105,26 +96,19 @@ public sealed class SignatureAnalyzer
         public int Original(int index) => _map?[index] ?? index;
     }
 
-    public MethodResult Analyze(string hash, string text, bool partial, CancellationToken token)
+    public MethodResult Analyze(string text, bool partial, CancellationToken token)
     {
+        if (text.Length == 0) return MethodResult.Empty(Coverage.Skipped, "Нет текста для проверки.");
         var input = new Normalized(text);
         var results = new List<Assessment>();
         int failed = 0;
-        foreach (var group in _patterns.Where(p => p.Rule.Kind == RuleKind.Sha256 || text.Length > 0)
-                     .GroupBy(p => p.Rule.CategoryId))
+        foreach (var group in _patterns.GroupBy(p => p.Rule.CategoryId))
         {
             var evidence = new List<Evidence>();
             int completed = 0;
             foreach (var (rule, expressions) in group)
             {
                 token.ThrowIfCancellationRequested();
-                if (rule.Kind == RuleKind.Sha256)
-                {
-                    if (hash.Length == 64 && hash.Equals(rule.Pattern, StringComparison.OrdinalIgnoreCase))
-                        evidence.Add(new(rule.Id, _version, hash, -1, 0, 1));
-                    completed++;
-                    continue;
-                }
                 var found = new List<Evidence>();
                 try
                 {
@@ -156,10 +140,9 @@ public sealed class SignatureAnalyzer
         }
         if (results.Count == 0)
             return failed > 0 ? MethodResult.Empty(Coverage.Error, "Истекло время проверки выражений.") :
-                MethodResult.Empty(Coverage.Skipped, "Нет подходящего текста или эталонов SHA-256.");
-        bool limited = partial && _patterns.Any(x => x.Rule.Kind != RuleKind.Sha256);
-        return new(limited || failed > 0 ? Coverage.Partial : Coverage.Complete,
-            (limited ? "Текст доступен не полностью. " : "") +
+                MethodResult.Empty(Coverage.Skipped, "Нет активных текстовых правил.");
+        return new(partial || failed > 0 ? Coverage.Partial : Coverage.Complete,
+            (partial ? "Текст доступен не полностью. " : "") +
             (failed > 0 ? $"Превышено время для правил ({failed})." : ""), [.. results]);
     }
 }

@@ -15,7 +15,7 @@ public sealed partial class ContentRow(MaterialSummary value, bool marked, Actio
     public string Source => Value.Source == "HTTP" ? "WEB" : Value.Source;
     public string Signatures => CanMark ? Value.NeedsSign ? "Нет результата" : "Проверено" : AnalysisLabels.Fields(Value.Signatures);
     public string Ml => CanMark ? Value.NeedsMl ? "Нет результата" : "Проверено" : AnalysisLabels.Fields(Value.Ml);
-    public string Categories => AnalysisLabels.Caption(Value.Categories);
+    public string Categories => Value.Categories;
     public string Status => AnalysisLabels.Fields(Value.Status);
     public bool CanMark => Value.ItemId == 0;
     [ObservableProperty] private bool _chosen = marked;
@@ -175,8 +175,8 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
                     {
                         _setup = await Task.Run(_analysis.Inspect, ct);
                         ct.ThrowIfCancellationRequested();
-                        MethodStatus = $"Активных правил {_setup.Rules.Active.Count()} (ред. {_setup.Rules.Revision}" +
-                            (_setup.Rules.Active.Any(x => x.Demo) ? ", есть демо)" : ")") +
+                        MethodStatus = (_setup.Rules.Revision == 0 ? "База сигнатур недоступна" :
+                            $"Активных правил {_setup.Rules.Active.Count()} (ред. {_setup.Rules.Revision})") +
                             $"     Моделей ML.NET {_setup.Models.Length}" + (_setup.Models.Any(x => x.Demo) ? " (есть учебные)" : "") +
                             (_setup.ModelIssues.Length > 0 ? ", неполный набор" : "");
                         _reloadMethods = false;
@@ -438,8 +438,8 @@ public sealed partial class ContentAnalysisViewModel : ViewModelBase, IDisposabl
             var detail = await Task.Run(() => _analysis.Details(folder, run, item), _stop.Token);
             if (_disposed || !CanSave || run != _run || folder != Location?.Directory || study != _data?.InvestigationId)
                 return null;
-            var ids = detail.PositiveIds.ToHashSet();
-            var categories = setup.Rules.Categories.Where(c => ids.Contains(c.Id)).ToArray();
+            var categories = detail.PositiveCategories(setup)
+                .Select(key => new ReviewCategory(key, setup.DisplayNameOf(key))).ToArray();
             if (categories.Length == 0) return null;
             return new(categories, detail.Reviews, async decision =>
             {

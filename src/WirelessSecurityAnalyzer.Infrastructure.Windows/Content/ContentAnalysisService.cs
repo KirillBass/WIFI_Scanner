@@ -9,12 +9,29 @@ namespace WirelessSecurityAnalyzer.Infrastructure.Windows.Content;
 public sealed class ContentAnalysisService(IInvestigationReader reader, IContentPreparation extraction,
     ISignatureLibrary library, string? models = null) : IContentAnalysis
 {
-    private MlContentAnalyzer Load() => new(models ?? MlContentAnalyzer.ModelDirectory, library.Read());
+    private static readonly RuleSet NoRules = new(0, "", [], []);
+    private MlContentAnalyzer LoadModels() => new(models ?? MlContentAnalyzer.ModelDirectory);
+
+    private static AnalysisSetup Snapshot(RuleSet rules, MlContentAnalyzer? pack) =>
+        new(rules, pack?.Models ?? [], pack?.ModelIssues ?? [], pack?.ModelVersion ?? "")
+        { IndependentCategories = true };
 
     public AnalysisSetup Inspect()
     {
-        using var pack = Load();
-        return pack.Setup;
+        // A broken catalog must not disable the other method or access to saved runs.
+        RuleSet rules;
+        try { rules = library.Read(); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
+            or SqliteException or System.Text.Json.JsonException) { rules = NoRules; }
+        try
+        {
+            using var pack = LoadModels();
+            return Snapshot(rules, pack);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return Snapshot(rules, null) with { ModelIssues = ["Не удалось открыть каталог моделей."] };
+        }
     }
 
     public Workspace Read(string directory, long run, string rules, string version, CancellationToken token)
@@ -50,8 +67,8 @@ public sealed class ContentAnalysisService(IInvestigationReader reader, IContent
     {
         try
         {
-            using var pack = Load();
-            var setup = pack.Setup;
+            using var pack = selection.Ml ? LoadModels() : null;
+            var setup = Snapshot(selection.Signatures ? library.Read() : NoRules, pack);
             if ((!selection.Signatures && !selection.Ml) ||
                 selection.Signatures && (!setup.CanSign || selection.RuleVersion != setup.RuleVersion) ||
                 selection.Ml && (!setup.CanPredict || selection.ModelVersion != setup.ModelVersion))
@@ -76,7 +93,7 @@ public sealed class ContentAnalysisService(IInvestigationReader reader, IContent
                     token.ThrowIfCancellationRequested();
                     db.Store(result, setup);
                     done++;
-                    if (result.PositiveIds.Length > 0) hits++;
+                    if (result.Flagged) hits++;
                     if (result.State != Coverage.Complete) state = RunState.Partial;
                     if (result.State == Coverage.Error) errors++;
                     if (clock.ElapsedMilliseconds >= 100 || done == items.Count)
@@ -104,7 +121,7 @@ public sealed class ContentAnalysisService(IInvestigationReader reader, IContent
     }, token);
 
     private async Task<ItemResult> Process(ResourceRepository db, ResourceRepository.Work job,
-        SignatureAnalyzer? rules, MlContentAnalyzer pack, CancellationToken token)
+        SignatureAnalyzer? rules, MlContentAnalyzer? pack, CancellationToken token)
     {
         var stamp = job.Stamp;
         var file = stamp.File;
@@ -162,13 +179,13 @@ public sealed class ContentAnalysisService(IInvestigationReader reader, IContent
                 catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
                 { return MethodResult.Empty(Coverage.Error, "Ошибка обработки материала."); }
             }
-            var sign = Execute(job.Sign, ct => rules!.Analyze(file.Hash, text, partial, ct));
+            var sign = Execute(job.Sign, ct => rules!.Analyze(text, partial, ct));
             ModelInput? decoded = null;
             bool failedDecode = false;
             bool unsupportedImage = image && Path.GetExtension(file.Name).ToLowerInvariant() is
                 ".gif" or ".webp" or ".tiff" or ".tif" or ".svg" or ".ico" or ".avif" or ".bmp";
             if (!unsupportedImage && image && job.Ml == Coverage.Pending && extraction is LocalDocumentWorker worker &&
-                pack.Setup.Models.Any(m => m.Input == "Images"))
+                pack!.Models.Any(m => m.Input == "Images"))
             {
                 try { decoded = await worker.DecodeAsync(input.ImagePath!, token); }
                 catch (Exception ex) when (ex is not OutOfMemoryException && !token.IsCancellationRequested) { }
@@ -180,7 +197,7 @@ public sealed class ContentAnalysisService(IInvestigationReader reader, IContent
                 ? MethodResult.Empty(Coverage.Error, "Не удалось декодировать JPEG/PNG за отведённое время и память.")
                 : !image && !supported
                 ? MethodResult.Empty(Coverage.Skipped, "Формат не поддерживается.")
-                : pack.Analyze(input.ImagePath, text, partial, ct, decoded));
+                : pack!.Analyze(input.ImagePath, text, partial, ct, decoded));
             if ((prepared || image) && !(await db.VerifyAsync(file, token)).Available)
                 return Failure("Файл изменился в ходе обработки.");
             return new(job.Id, stamp, "SHA-256 совпадает", prep, sign, ml, []);

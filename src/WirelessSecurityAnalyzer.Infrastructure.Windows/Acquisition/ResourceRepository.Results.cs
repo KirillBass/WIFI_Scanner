@@ -6,6 +6,16 @@ namespace WirelessSecurityAnalyzer.Infrastructure.Windows.Acquisition;
 
 internal sealed partial class ResourceRepository
 {
+    // ReviewDecisions already has a unique (ItemId, CategoryId) key. The separator
+    // is outside the ID alphabet, so existing unqualified decisions stay unambiguous.
+    private static CategoryKey ReadReviewKey(string value) => value.Split(':', 2) switch
+    {
+        ["Signatures", var id] => new(AnalysisMethod.Signatures, id),
+        ["ML.NET", var id] => new(AnalysisMethod.Ml, id),
+        [var id] => new(AnalysisMethod.Legacy, id),
+        _ => throw new InvalidDataException("Неизвестный метод анализа.")
+    };
+
     public ItemResult Details(long run, long item)
     {
         using var tx = _db.BeginTransaction(deferred: true);
@@ -43,7 +53,7 @@ internal sealed partial class ResourceRepository
         using var reviews = Command("SELECT CategoryId,Verdict,Comment,Time FROM ReviewDecisions WHERE ItemId=$item",
             tx, ("item", item));
         using (var r = reviews.ExecuteReader())
-            while (r.Read()) decisions.Add(new(r.GetString(0), Enum.Parse<Review>(r.GetString(1)),
+            while (r.Read()) decisions.Add(new(ReadReviewKey(r.GetString(0)), Enum.Parse<Review>(r.GetString(1)),
                 r.GetString(2), r.GetDateTimeOffset(3)));
         var result = new ItemResult(item, input, row.GetString(1), row.GetString(2),
             new(Enum.Parse<Coverage>(row.GetString(3)), row.GetString(5), [.. sign]),
@@ -76,13 +86,26 @@ internal sealed partial class ResourceRepository
     public void Decide(long run, long item, Decision decision)
     {
         if (!Enum.IsDefined(decision.Verdict) || decision.Comment.Length > 2000) throw new InvalidDataException();
+        var category = decision.Category;
+        var method = category.Method switch
+        {
+            AnalysisMethod.Signatures => "Signatures",
+            AnalysisMethod.Ml => "ML.NET",
+            AnalysisMethod.Legacy => "",
+            _ => throw new InvalidDataException()
+        };
+        if (GetRun(run).Setup.IndependentCategories != (method.Length != 0))
+            throw new MaterialException("Метод не соответствует сохранённому запуску.");
+        var key = method.Length == 0 ? category.Id : $"{method}:{category.Id}";
         if (Run("""
             INSERT INTO ReviewDecisions(ItemId,CategoryId,Verdict,Comment,Time)
-            SELECT $item,$cat,$decision,$comment,$now WHERE EXISTS(
+            SELECT $item,$key,$decision,$comment,$now WHERE EXISTS(
               SELECT 1 FROM AnalysisRunItems i JOIN AnalysisResults r ON i.Id=r.ItemId
-              WHERE i.Id=$item AND i.RunId=$run AND r.CategoryId=$cat AND r.Positive=1)
+              WHERE i.Id=$item AND i.RunId=$run AND r.CategoryId=$cat AND r.Positive=1
+                AND ($method='' OR r.Method=$method))
             ON CONFLICT(ItemId,CategoryId) DO UPDATE SET Verdict=excluded.Verdict,Comment=excluded.Comment,Time=excluded.Time
-            """, null, ("item", item), ("cat", decision.CategoryId), ("run", run), ("decision", decision.Verdict.ToString()),
+            """, null, ("item", item), ("key", key), ("cat", category.Id), ("method", method),
+            ("run", run), ("decision", decision.Verdict.ToString()),
             ("comment", decision.Comment), ("now", DateTimeOffset.UtcNow)) != 1)
             throw new MaterialException("Выберите категорию с обнаруженными признаками.");
     }

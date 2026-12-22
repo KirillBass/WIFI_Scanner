@@ -31,7 +31,6 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private Guid _wifiSessionId;
     private long _wifiSnapshotFloor;
     public AccessPointsViewModel AccessPoints => _accessPoints;
-    public IAsyncRelayCommand? OpenInvestigationCommand => _audit?.OpenInvestigationCommand;
     public NetworkSessionViewModel? Session { get; }
     public MainWindowViewModel(AccessPointsViewModel accessPoints,
         ChannelsViewModel channels, SignalViewModel signal, DevicesViewModel devices, SettingsViewModel settings,

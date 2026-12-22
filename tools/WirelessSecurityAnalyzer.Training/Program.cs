@@ -10,9 +10,10 @@ using WirelessSecurityAnalyzer.Core.Content;
 using WirelessSecurityAnalyzer.Infrastructure.Windows.Content;
 
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
-if (args.Length != 3)
+// Older invocations passed the signature catalog as a third argument. It is never opened.
+if (args.Length is not (2 or 3))
 {
-    Console.WriteLine("Training <demo|dataset.json> <output> <local catalog Data directory>");
+    Console.WriteLine("Training <demo|dataset.json> <output>");
     return 2;
 }
 var output = Path.GetFullPath(args[1]);
@@ -27,15 +28,13 @@ var settings = new JsonSerializerOptions { WriteIndented = true };
 if (demo) File.WriteAllText(Path.Combine(folder, "dataset.json"), JsonSerializer.Serialize(set, settings));
 if (string.IsNullOrWhiteSpace(set.Source) || string.IsNullOrWhiteSpace(set.Version) || set.Rows.Length == 0)
     throw new InvalidDataException("Укажите основание использования данных и версию.");
-var catalog = new SignatureLibrary(Path.GetFullPath(args[2])).Read();
-var signatures = new SignatureAnalyzer(catalog);
 var rows = new List<Prepared>();
 foreach (var s in set.Rows)
 {
     if (s.Kind is not ("Text" or "Images") || s.Split is not ("train" or "validation" or "test") ||
         string.IsNullOrWhiteSpace(s.Group) || string.IsNullOrWhiteSpace(s.Value) ||
-        s.Labels.Any(id => !catalog.Categories.Any(c => c.Id == id && c.Enabled && (set.Demo || !c.Demo))))
-        throw new InvalidDataException("Проверьте тип, группу, выборку и активные категории.");
+        s.Labels.Any(id => !MlContentAnalyzer.ValidCategoryId(id)))
+        throw new InvalidDataException("Проверьте тип, группу, выборку и идентификаторы категорий ML.NET.");
     var image = s.Kind == "Images";
     if (image && (s.Value != Path.GetFileName(s.Value) || s.Value.Contains('\\') || s.Value.Contains(':')))
         throw new InvalidDataException("Для изображения указывается локальное имя файла.");
@@ -67,11 +66,8 @@ foreach (var group in rows.GroupBy(r => r.Sample.Kind))
     var train = group.Where(r => r.Sample.Split == "train").ToArray();
     var validation = group.Where(r => r.Sample.Split == "validation").ToArray();
     var test = group.Where(r => r.Sample.Split == "test").ToArray();
-    var totals = new List<(string Method, Matrix Matrix)>();
-    var sw = Stopwatch.StartNew();
-    var hits = test.Select(r => signatures.Analyze(r.Hash, image ? "" : r.Sample.Value, false, default).Results
-        .Where(x => x.Positive).Select(x => x.CategoryId).ToHashSet()).ToArray();
-    Console.WriteLine($"{kind} n={train.Length}/{validation.Length}/{test.Length} signatures={sw.Elapsed.TotalMilliseconds:F2}ms");
+    var totals = new List<Matrix>();
+    Console.WriteLine($"{kind} n={train.Length}/{validation.Length}/{test.Length}");
     int index = 0;
     foreach (string id in group.SelectMany(r => r.Sample.Labels).Distinct().Order(StringComparer.Ordinal))
     {
@@ -95,25 +91,13 @@ foreach (var group in rows.GroupBy(r => r.Sample.Kind))
         var best = cuts.Select((t, i) => i == 0 ? t : (t + cuts[i - 1]) / 2)
             .Select(t => (t, m: Matrix.Count(validation.Select(Positive), v.Select(x => x >= t))))
             .OrderByDescending(x => x.m.F1).ThenByDescending(x => x.m.Precision).First();
-        sw.Restart();
+        var sw = Stopwatch.StartNew();
         var scores = test.Select(Score).ToArray();
         sw.Stop();
         var predicted = scores.Select(x => x >= best.t).ToArray();
-        var rule = hits.Select(set => set.Contains(id)).ToArray();
-        Matrix Evaluate(string method, IEnumerable<bool> labels)
-        {
-            var m = Matrix.Count(test.Select(Positive), labels);
-            totals.Add((method, m));
-            Console.WriteLine($"{kind} {id} {method} {m}");
-            return m;
-        }
-        var stats = Evaluate("ML", predicted);
-        bool hasRules = catalog.Active.Any(r => r.CategoryId == id && (r.Kind == RuleKind.Sha256 || !image));
-        if (hasRules)
-        {
-            Evaluate("Rules", rule);
-            Evaluate("OR", predicted.Zip(rule, (x, y) => x || y));
-        }
+        var stats = Matrix.Count(test.Select(Positive), predicted);
+        totals.Add(stats);
+        Console.WriteLine($"{kind} {id} ML {stats}");
         var file = Path.Combine(dir, $"model-{++index:D2}");
         ml.Model.Save(transformer, data.Schema, file + ".zip");
         using var stream = File.OpenRead(file + ".zip");
@@ -121,21 +105,19 @@ foreach (var group in rows.GroupBy(r => r.Sample.Kind))
         var manifest = new ModelInfo("SDCA · " + id, set.Version, kind, id, hash, best.t, "Probability",
             image ? ModelInput.ImageSchema : ModelInput.TextSchema, ModelInput.Library, set.Source,
             $"ML.NET 5.0.1 · SdcaLogisticRegression · seed=1701 · threads=1 · iterations≤80 · F1 validation · data={digest}",
-            $"n={train.Length}/{validation.Length}/{test.Length} · validation {best.m} · test {stats}", set.Demo);
+            $"n={train.Length}/{validation.Length}/{test.Length} · validation {best.m} · test {stats}", set.Demo,
+            set.CategoryNames?.GetValueOrDefault(id) ?? id);
         File.WriteAllText(file + ".json", JsonSerializer.Serialize(manifest, settings));
         Console.WriteLine($"{id} validation {best.m} threshold={best.t:F6} CPU={sw.Elapsed.TotalMilliseconds:F2}ms");
     }
     if (index == 0) throw new InvalidDataException("Отсутствуют метки.");
-    foreach (var m in totals.GroupBy(x => x.Method))
-    {
-        var all = new Matrix(m.Sum(x => x.Matrix.Tp), m.Sum(x => x.Matrix.Fp), m.Sum(x => x.Matrix.Tn), m.Sum(x => x.Matrix.Fn));
-        Console.WriteLine($"{kind} {m.Key} micro {all} macro F1={m.Average(x => x.Matrix.F1):F3}");
-    }
+    var all = new Matrix(totals.Sum(x => x.Tp), totals.Sum(x => x.Fp), totals.Sum(x => x.Tn), totals.Sum(x => x.Fn));
+    Console.WriteLine($"{kind} ML micro {all} macro F1={totals.Average(x => x.F1):F3}");
 }
 return 0;
 
 internal record Sample(string Kind, string Split, string Group, string Value, string[] Labels);
-internal record Dataset(string Version, string Source, bool Demo, Sample[] Rows);
+internal record Dataset(string Version, string Source, bool Demo, Sample[] Rows, Dictionary<string, string>? CategoryNames = null);
 internal record Prepared(Sample Sample, ModelInput[] Inputs, string Hash, HashSet<string> Grams);
 internal record Matrix(int Tp, int Fp, int Tn, int Fn)
 {

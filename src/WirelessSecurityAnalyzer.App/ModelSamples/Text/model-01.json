@@ -3,6 +3,7 @@
   "Version": "demo-1",
   "Input": "Text",
   "CategoryId": "demo.garden",
+  "CategoryName": "Сад",
   "Hash": "d34ff6981cd4e82b4c0c6de7ebe6934c342f68207ac8e65f35d2bc22ddca0ba9",
   "Threshold": 0.3853832334280014,
   "ScoreType": "Probability",

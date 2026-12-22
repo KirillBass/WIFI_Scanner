@@ -42,9 +42,9 @@ public sealed class SignatureLibrary(string data) : ISignatureLibrary
                     const string demo = "Демонстрационные примеры WSA";
                     var now = DateTimeOffset.UtcNow;
                     Insert(db, tx, 1, [
-                        new("demo.space", "Демо · Космос", "Космическая тематика", demo, now, Demo: true),
-                        new("demo.garden", "Демо · Сад", "Садоводство", demo, now, Demo: true),
-                        new("demo.warm", "Демо · Тёплые цвета", "Изображения в тёплых тонах", demo, now, Demo: true)
+                        new("demo.space", "Космос", "Космическая тематика", demo, now, Demo: true),
+                        new("demo.garden", "Сад", "Садоводство", demo, now, Demo: true),
+                        new("demo.warm", "Тёплые цвета", "Изображения в тёплых тонах", demo, now, Demo: true)
                     ], [
                         new("demo.orbit", "demo.space", RuleKind.Phrase, "орбитальная станция", demo, now, Demo: true),
                         new("demo.telescope", "demo.space", RuleKind.Word, "телескоп", demo, now, Demo: true),
@@ -84,16 +84,17 @@ public sealed class SignatureLibrary(string data) : ISignatureLibrary
     {
         static bool ValidId(string id) => Regex.IsMatch(id, @"\A[A-Za-z0-9._-]{1,80}\z");
         if (categories.Any(c => !ValidId(c.Id) || string.IsNullOrWhiteSpace(c.Name) ||
-            string.IsNullOrWhiteSpace(c.Description) || string.IsNullOrWhiteSpace(c.Source))
+            string.IsNullOrWhiteSpace(c.Description))
             || categories.DistinctBy(c => c.Id).Count() != categories.Length)
-            throw new InvalidDataException("Для категории нужны уникальный ID (A-Z, a-z, 0-9, ._-), название, описание и источник.");
+            throw new InvalidDataException("Для категории нужны уникальный ID (A-Z, a-z, 0-9, ._-), название и описание.");
         var parents = categories.Select(c => c.Id).ToHashSet();
         var keys = new HashSet<string>();
         var ids = new HashSet<string>();
         foreach (var r in rules)
         {
-            if (!ValidId(r.Id) || !ids.Add(r.Id) || string.IsNullOrWhiteSpace(r.Source) || !parents.Contains(r.CategoryId))
-                throw new InvalidDataException("Проверьте ID правила, источник и выбранную категорию.");
+            if (!ValidId(r.Id) || !ids.Add(r.Id) || !parents.Contains(r.CategoryId))
+                throw new InvalidDataException("Проверьте ID правила и выбранную категорию.");
+            if (r.Kind == RuleKind.Sha256) continue; // Read-only historical definition.
             if (!keys.Add(SignatureAnalyzer.Key(r))) throw new InvalidDataException("В категории уже есть такое правило.");
         }
     }
@@ -124,38 +125,47 @@ public sealed class SignatureLibrary(string data) : ISignatureLibrary
         var old = Latest(db, tx);
         if (old.Revision != expectedRevision) throw new InvalidDataException("Справочник изменился. Откройте его заново.");
         var updated = change(old);
+        // Keep hash definitions in their immutable revisions. Reserve their IDs upon the next edit.
+        var archived = updated.Rules.Where(r => r.Kind == RuleKind.Sha256).Select(r => r.Id).ToArray();
+        if (archived.Length != 0)
+            updated = updated with { Rules = updated.TextRules.ToArray(), RetiredIds = [.. updated.RetiredIds ?? [], .. archived] };
         var next = Insert(db, tx, expectedRevision + 1, updated.Categories, updated.Rules, source, updated.RetiredIds);
         tx.Commit();
         return next;
     }
 
     public RuleSet Save(long expectedRevision, Category? category, Signature? rule) =>
-        Change(expectedRevision, rule?.Source ?? category?.Source ?? throw new InvalidDataException(), old =>
+        Change(expectedRevision, Note(rule?.Source ?? category?.Source), old =>
     {
+        if (category == null && rule == null) throw new InvalidDataException();
         var categories = old.Categories.ToDictionary(x => x.Id);
         var rules = old.Rules.ToDictionary(x => x.Id);
+        if (rule != null && (rule.Kind == RuleKind.Sha256 || rules.GetValueOrDefault(rule.Id)?.Kind == RuleKind.Sha256))
+            throw new InvalidDataException("Это правило доступно только в истории.");
         if (category != null && !categories.ContainsKey(category.Id) && old.RetiredIds?.Contains(category.Id) == true ||
             rule != null && !rules.ContainsKey(rule.Id) && old.RetiredIds?.Contains(rule.Id) == true)
             throw new InvalidDataException("Этот ID уже использовался в удалённой записи. Укажите другой ID.");
         if (category != null) categories[category.Id] = category with
         {
-            Demo = category.Demo || categories.GetValueOrDefault(category.Id)?.Demo == true ||
-                category.Id.StartsWith("demo.", StringComparison.Ordinal),
+            Source = Note(category.Source),
+            Demo = categories.GetValueOrDefault(category.Id)?.Demo == true,
             Updated = DateTimeOffset.UtcNow
         };
         if (rule != null) rules[rule.Id] = rule with
         {
-            Demo = rule.Demo || rules.GetValueOrDefault(rule.Id)?.Demo == true ||
-                rule.Id.StartsWith("demo.", StringComparison.Ordinal),
+            Source = Note(rule.Source),
+            Demo = rules.GetValueOrDefault(rule.Id)?.Demo == true,
             Updated = DateTimeOffset.UtcNow
         };
         return old with { Categories = [.. categories.Values], Rules = [.. rules.Values] };
     });
 
+    private static string Note(string? value) => string.IsNullOrWhiteSpace(value) ? "" : value;
+
     public RuleSet DeleteRule(long expectedRevision, string ruleId) =>
         Change(expectedRevision, $"Удалено правило {ruleId}", old =>
         {
-            if (!old.Rules.Any(r => r.Id == ruleId)) throw new InvalidDataException("Правило не найдено.");
+            if (!old.TextRules.Any(r => r.Id == ruleId)) throw new InvalidDataException("Правило не найдено.");
             return old with
             {
                 Rules = old.Rules.Where(r => r.Id != ruleId).ToArray(),
@@ -167,7 +177,6 @@ public sealed class SignatureLibrary(string data) : ISignatureLibrary
         Change(expectedRevision, $"Удалена категория {categoryId}", old =>
         {
             if (!old.Categories.Any(c => c.Id == categoryId)) throw new InvalidDataException("Категория не найдена.");
-            CheckCategoryRemoval(categoryId);
             return old with
             {
                 Categories = old.Categories.Where(c => c.Id != categoryId).ToArray(),
@@ -175,33 +184,4 @@ public sealed class SignatureLibrary(string data) : ISignatureLibrary
                 RetiredIds = [.. old.RetiredIds ?? [], categoryId, .. old.Rules.Where(r => r.CategoryId == categoryId).Select(r => r.Id)]
             };
         });
-
-    // Inspect manifests, including disabled categories and models that could not be loaded.
-    // The sample set can become active again when the portable override is removed.
-    public void CheckCategoryRemoval(string categoryId)
-    {
-        try
-        {
-            foreach (var root in new[] { StoragePaths.Resolve(StoragePaths.Root(data), "Models"),
-                Path.Combine(AppContext.BaseDirectory, "ModelSamples") })
-            foreach (var kind in new[] { "Text", "Images" })
-            {
-                var folder = StoragePaths.Resolve(StoragePaths.Root(root), kind);
-                if (!Directory.Exists(folder)) continue;
-                foreach (var path in Directory.EnumerateFiles(folder, "*.json"))
-                {
-                    using var stream = File.OpenRead(StoragePaths.Root(path));
-                    if (stream.Length > 1024 * 1024) throw new JsonException();
-                    var model = JsonSerializer.Deserialize<ModelInfo>(stream);
-                    if (string.IsNullOrWhiteSpace(model?.CategoryId)) throw new JsonException();
-                    if (model.CategoryId == categoryId)
-                        throw new InvalidDataException($"Удаление невозможно. С категорией связана модель ML.NET «{AnalysisLabels.Caption(model.Name ?? Path.GetFileName(path))}». Категория и правила сохранены.");
-                }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            throw new InvalidDataException("Не удалось проверить связи с моделями ML.NET. Удаление отменено.", ex);
-        }
-    }
 }
